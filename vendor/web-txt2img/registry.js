@@ -1,6 +1,7 @@
 import { SDTurboAdapter } from './adapters/sd-turbo.js';
 import { JanusProAdapter } from './adapters/janus-pro.js';
 import { SD15Adapter } from './adapters/sd15.js';
+import { ZImageTurboAdapter } from './adapters/z-image-turbo.js';
 const REGISTRY = [
     {
         id: 'sd-turbo',
@@ -35,6 +36,18 @@ const REGISTRY = [
         sizeNotes: 'text_encoder 235MB, unet 1640MB, vae_decoder 95MB (FP16)',
         createAdapter: () => new SD15Adapter(),
     },
+    {
+        // Z-Image Turbo: 6B DiT, 512/1024, 3–9 steps. Safety checker is NOT loaded.
+        id: 'z-image-turbo',
+        displayName: 'Z-Image Turbo (ORT WebGPU, no NSFW checker)',
+        task: 'text-to-image',
+        supportedBackends: ['webgpu'],
+        notes: '512 or 1024 square, 3–9 steps. Safety checker omitted.',
+        sizeBytesApprox: 5587329918,
+        sizeGBApprox: 5.59,
+        sizeNotes: 'text encoder ~2.08GB + transformer ~3.42GB + VAE ~95MB (INT4/FP16). No safety checker.',
+        createAdapter: () => new ZImageTurboAdapter(),
+    },
 ];
 export function listSupportedModels() {
     return REGISTRY.map(({ createAdapter, ...info }) => info);
@@ -60,5 +73,7 @@ export function defaultBackendPreferenceFor(id) {
             return ['webgpu'];
         case 'sd-1.5':
             return ['webgpu', 'wasm'];
+        case 'z-image-turbo':
+            return ['webgpu'];
     }
 }

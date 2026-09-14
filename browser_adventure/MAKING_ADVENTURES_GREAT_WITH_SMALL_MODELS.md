@@ -1,6 +1,6 @@
 # Making Adventure Games Great with Small (≤4B) Local Models
 
-> A playbook for the next agent picking up `browser_adventure/adventure.html` (Gemma 4B in WebGPU + SD 1.5 in a worker). Distilled from the work done on the sibling Python engine [`../llm_adventure/LMM_adventure_April_30.py`](../llm_adventure/LMM_adventure_April_30.py) with 27B–35B class local models. Every pattern below ports down to 4B *better than it ports up to a frontier model* — small models love structure and choke on freedom.
+> A playbook for the next agent picking up `browser_adventure/adventure.html` (Gemma 4B in WebGPU + **Z-Image Turbo** in a worker + optional Kokoro TTS). Distilled from the work done on the sibling Python engine [`../llm_adventure/LMM_adventure_April_30.py`](../llm_adventure/LMM_adventure_April_30.py) with 27B–35B class local models. Every pattern below ports down to 4B *better than it ports up to a frontier model* — small models love structure and choke on freedom.
 
 This document is **advisory only**. Do not edit the existing browser game while reading it. When you're ready to act, propose changes in small chunks and ask for confirmation before each.
 
@@ -10,7 +10,7 @@ This document is **advisory only**. Do not edit the existing browser game while 
 
 You are an LLM agent. You inherited:
 
-- A working single-file in-browser adventure: [`adventure.html`](adventure.html). Renders Gemma 4 E4B narration via Transformers.js + ONNX Runtime Web (WebGPU). Generates scene art via SD 1.5 in a Web Worker.
+- A working single-file in-browser adventure: [`adventure.html`](adventure.html) (**v1.1.9**). Renders Gemma 4 E4B narration via Transformers.js 4.2.0 + ONNX Runtime Web (WebGPU). Generates scene art via **Z-Image Turbo** in a Web Worker (`sd-1.5` remains in the registry). Optional Kokoro 82M TTS.
 - A working sibling Python engine [`../llm_adventure/LMM_adventure_April_30.py`](../llm_adventure/LMM_adventure_April_30.py) that runs 27B–35B local models on Apple Silicon. The Python engine has been hardened over many iterations; the browser engine has the *shape* but not the *teeth*.
 - A user who wants the browser version to feel **excellent** with a 4B model — not adequate, **excellent**. They will not babysit testing.
 
@@ -68,33 +68,32 @@ These are the moves that made the Python engine reliable. Every one of them port
 
 ---
 
-## The browser game today (April 2026 snapshot)
+## The browser game today (September 2026 / v1.1.9)
 
-`adventure.html` already has the SHAPE:
+`adventure.html` already has the SHAPE **and most of the teeth** from this playbook:
 
 - ✅ World Bible / GameState split (`DEFAULT_WORLD_BIBLE`, `createGameState`)
-- ✅ Two-pass generation flow (`generateWorldBible` with Gemma or Ollama)
+- ✅ Two-pass generation + **atomic Pass 2 agent loop** (`USE_ATOMIC_PASS2`)
 - ✅ JSON directive parser (`extractJsonFromText`, `applyLlmDirectives`)
-- ✅ Some fast-path commands (`look`, `inv`, `map` in `handleTurn`)
+- ✅ Extended fast-path (`tryLocalCommand`: look/inv/map/go/take/drop/examine/wait/help + unambiguous attack/use/solve)
+- ✅ `autoRepairWorldBible`, `microRepairWorldBible`, `validateWorldBibleSolvability`
+- ✅ Structured `win_condition` on generated bibles (default cave still uses a string; `checkWinCondition` accepts both)
 - ✅ Save/load to localStorage; export/import JSON
 - ✅ `synthesizeAuthorWalkthrough` for help fallback
 - ✅ Streaming through `onChunk` callbacks
-- ✅ Image gen in worker
+- ✅ Image gen in worker — **Z-Image Turbo** (not SD 1.5); standalone UI: [`zimage_test.html`](zimage_test.html)
+- ✅ In-game **Run tests** + `node --test browser_adventure/tests/world_bible_logic.test.mjs`
 
-It is MISSING the teeth that make 4B reliable:
+Still useful follow-ups from this playbook (do not re-implement what is already listed above):
 
-| Missing | Where to add (function/symbol) | Effort |
+| Remaining | Where | Notes |
 |---|---|---|
-| Extended fast-path (`take`, `drop`, `go X`, `n/s/e/w`, `examine`, `wait`, `help`) | New `tryLocalCommand(stateMgr, input)` called from `handleTurn` before LLM | small |
-| Auto-repair pass after generation | New `autoRepairWorldBible(wb)` called between `generateWorldBible` and play | medium |
-| Per-gap micro-repair via Gemma | New `microRepairWorldBible(wb, runLlm)` reusing same LLM the page already loaded | medium |
-| Solvability validator | New `validateWorldBibleSolvability(wb)` returning `{ok, gaps, report}` | small |
-| Structured `win_condition` schema | Update `DEFAULT_WORLD_BIBLE`, generation prompts, `checkWinCondition` | medium |
-| Lean prompt (last-described-room cache) | Update `buildUserPrompt` + add `state.lastDescribedRoom` | small |
-| Per-turn `[SUMMARY]` debug line | Update `applyLlmDirectives` to compute pre/post state and append summary | small |
-| End-of-session post-mortem | New `formatSessionPostmortem(stateMgr)`; trigger on win/death/restart | small |
-| Engine-note feedback (off by default, env-flag-style toggle) | Add a flag (e.g. `INJECT_ENGINE_NOTES = false`); update `buildUserPrompt` | tiny |
-| One best-fit few-shot per turn (already partially present in SYSTEM_INSTRUCTIONS) | Move from system prompt to user prompt; choose by intent classifier | small |
+| Lean prompt (`lastDescribedRoom`) | `buildUserPrompt` | Heavy room text still injected more often than the Python sibling |
+| Per-turn `[SUMMARY]` debug line | `applyLlmDirectives` | Debug is still verbose per-tool |
+| End-of-session post-mortem | win/death/restart | Not wired |
+| Engine-note feedback flag | `INJECT_ENGINE_NOTES` | Not present |
+| Grammar-constrained JSON | world-bible passes | Still post-validate + retry; WebLLM GBNF is an option, not current |
+| Image prompt templates on the bible | `location.imagePrompt` | Prompts are still built per generate; keep them short |
 
 ---
 
@@ -234,9 +233,9 @@ Player input
 
 12. **OOM handling.** WebGPU memory failures throw recognizable errors (`/buffer|memory|allocat/i`). The current `handleTurn` catches them but offers no recovery beyond "type look." Better: on OOM, automatically retry the same turn with a TRIMMED prompt (drop few-shot, drop notes, keep only state + last 1 turn).
 
-13. **Image budget.** Don't generate a new SD image every turn; reuse cached blob URLs for known rooms. Already partially done; tighten the rule: only call `generateSceneImage` if the room is new OR `state.gameFlags` materially changed.
+13. **Image budget.** Don't generate a new image every turn; reuse cached blob URLs for known rooms. Already done for room revisits; tighten only if `gameFlags` should force a re-render.
 
-14. **Scene image prompts as cached templates.** When a room is first generated, derive a scene prompt and cache it on the world bible (`location.imagePrompt`). Reuse on revisit. Saves ~2 seconds per known-room turn.
+14. **Scene image prompts as cached templates.** When a room is first generated, derive a scene prompt and cache it on the world bible (`location.imagePrompt`). Reuse on revisit. Z-Image Turbo is heavier than SD 1.5 was; caching matters more.
 
 15. **Pre-loaded font / minimal CSS.** First-paint matters because users wait for ~5GB of model weights anyway; the UI should be ready instantly so the loading bar starts immediately.
 

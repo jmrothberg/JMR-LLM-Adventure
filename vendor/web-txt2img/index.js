@@ -29,7 +29,7 @@ export async function loadModel(id, options = {}) {
     const a = adapterFor(id);
     const supported = a.checkSupport(caps);
     if (supported.length === 0) {
-        return { ok: false, reason: id === 'janus-pro-1b' ? 'webgpu_unsupported' : 'backend_unavailable', message: 'No supported backend detected' };
+        return { ok: false, reason: (id === 'janus-pro-1b' || id === 'z-image-turbo') ? 'webgpu_unsupported' : 'backend_unavailable', message: 'No supported backend detected' };
     }
     const backendPreference = options.backendPreference ?? defaultBackendPreferenceFor(id);
     const chosen = backendPreference.find((b) => supported.includes(b));

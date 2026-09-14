@@ -6,22 +6,22 @@
   <title>JMR's LLM Adventure — Browser Edition</title>
   <!-- Social / Open Graph: absolute URLs so Slack, Discord, iMessage, etc. show preview when linking GitHub Pages. -->
   <link rel="canonical" href="https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/adventure.html">
-  <meta name="description" content="Play a full LLM-driven text adventure in your browser — Gemma 4B narrates, Stable Diffusion 1.5 illustrates. No install.">
+  <meta name="description" content="Play a full LLM-driven text adventure in your browser — Gemma 4B narrates, Z-Image Turbo illustrates. No install.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="JMR's LLM Adventure — play in your browser">
-  <meta property="og:description" content="Gemma 4B + SD 1.5. Type actions; the AI is the game master. ~4 GB first load, then cached.">
+  <meta property="og:description" content="Gemma 4B + Z-Image Turbo. Type actions; the AI is the game master. First load is large, then cached.">
   <meta property="og:url" content="https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/adventure.html">
   <meta property="og:image" content="https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/og-preview.png">
   <meta property="og:image:alt" content="Fantasy ice cavern — JMR's LLM Adventure">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="JMR's LLM Adventure — play in your browser">
-  <meta name="twitter:description" content="Gemma 4B + SD 1.5. Full text adventure in the browser; no install.">
+  <meta name="twitter:description" content="Gemma 4B + Z-Image Turbo. Full text adventure in the browser; no install.">
   <meta name="twitter:image" content="https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/og-preview.png">
   <!--
     Docs: ./README.md in this folder (story generation, custom worlds, JSON tools).
     LLM Adventure Game — runs entirely in the browser.
     LLM:   Gemma 4 E4B (Transformers.js + ONNX Runtime Web / WebGPU)
-    Image: Stable Diffusion 1.5 (web-txt2img worker + ONNX Runtime Web / WebGPU)
+    Image: Z-Image Turbo (web-txt2img worker + ONNX Runtime Web / WebGPU; no NSFW checker)
     Game engine ported from Collosol-Cave-with-local-LLM/llm_adventure; image worker from vendor/web-txt2img/.
   -->
   <script type="importmap">
@@ -138,7 +138,7 @@
       display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
       min-height: 120px; position: relative;
     }
-    /* SD 1.5 output is 512×512 — lock display to square so the browser never stretches the bitmap */
+    /* Scene art is square (512 or 1024) — lock display so the browser never stretches the bitmap */
     .img-panel img {
       max-width: 100%; width: 100%; height: auto;
       aspect-ratio: 1 / 1;
@@ -273,11 +273,11 @@
   <!-- ═══ Loading overlay / Adventure picker ═══ -->
   <div id="loading-overlay">
     <h2 id="load-title">JMR's LLM Adventure</h2>
-    <p id="load-version" style="font-size:1rem;color:var(--accent);font-weight:bold;margin:6px 0 10px 0">v1.1.8</p>
+    <p id="load-version" style="font-size:1rem;color:var(--accent);font-weight:bold;margin:6px 0 10px 0">v1.1.9</p>
     <p>A fully LLM-driven text adventure running entirely in your browser.
-       Gemma 4B generates the story; Stable Diffusion 1.5 paints the scenes.</p>
+       Gemma 4B generates the story; Z-Image Turbo paints the scenes.</p>
     <p style="font-size:0.8rem;color:var(--text-muted)">
-      Requires WebGPU (Chrome/Edge 113+). First run downloads ~4 GB of models (cached).
+      Requires WebGPU (Chrome/Edge 113+). First run downloads ~8.8 GB of models (cached).
     </p>
 
     <!-- Adventure picker section -->
@@ -333,7 +333,7 @@
   <header>
     <div>
       <h1>JMR's LLM Adventure</h1>
-      <div class="subtitle" id="game-version">Gemma 4B + SD 1.5 + Kokoro TTS — all in browser | v1.1.8</div>
+      <div class="subtitle" id="game-version">Gemma 4B + Z-Image Turbo + Kokoro TTS — all in browser | v1.1.9</div>
     </div>
     <div class="header-actions">
       <button id="btn-narration" title="Toggle narrator speech (Kokoro TTS, WASM CPU)">Narration: Off</button>
@@ -414,7 +414,7 @@
     // CONFIGURATION
     // ═══════════════════════════════════════════════════════════════════════════
     /** Bump when shipping UI/engine changes — visible on load screen + header. */
-    const GAME_VERSION = "1.1.8";
+    const GAME_VERSION = "1.1.9";
 
     /** Version on load screen and in-game header — run early so it shows even if later init fails. */
     function applyGameVersionLabels() {
@@ -422,12 +422,12 @@
       const loadVer = document.getElementById("load-version");
       if (loadVer) loadVer.textContent = label;
       const gameVer = document.getElementById("game-version");
-      if (gameVer) gameVer.textContent = `Gemma 4B + SD 1.5 + Kokoro TTS — all in browser | ${label}`;
+      if (gameVer) gameVer.textContent = `Gemma 4B + Z-Image Turbo + Kokoro TTS — all in browser | ${label}`;
     }
     applyGameVersionLabels();
 
     const LLM_MODEL_ID = "onnx-community/gemma-4-E4B-it-ONNX";
-    const IMG_MODEL_ID = "sd-1.5";
+    const IMG_MODEL_ID = "z-image-turbo";
     const LLM_MAX_TOKENS = 512;
     // Gemma 4 E4B recommended sampling: temp=1.0, top_p=0.95, top_k=64
     const LLM_TEMPERATURE = 1.0;
@@ -461,15 +461,17 @@
     // models are good at. Auto-repair + solvability validator finish the job code-side.
     // Set to false to fall back to the legacy single-shot Pass 2.
     const USE_ATOMIC_PASS2 = true;
-    const IMG_STEPS = 20;
-    const IMG_GUIDANCE = 7.5;
-    // SD 1.5 + Gemma on the same WebGPU device can hang forever; WASM for SD avoids that.
-    const IMG_GENERATION_TIMEOUT_MS = 120000;
+    const IMG_STEPS = 9;           // Z-Image Turbo: 3–9 steps (demo default 9 at 512)
+    const IMG_WIDTH = 512;
+    const IMG_HEIGHT = 512;
+    // Z-Image + Gemma on the same WebGPU device can contend; pause after each LLM turn.
+    const IMG_GENERATION_TIMEOUT_MS = 600000;
     const IMG_DEFER_AFTER_LLM_MS = 1500;
     const TTS_DEFER_AFTER_LLM_MS = 1500;
     const IMAGE_THEME = "Dark fantasy cave with glowing crystals, ancient stone architecture, misty atmosphere";
 
-    // SD 1.5 rules (simple model, ~77 CLIP tokens): few concrete subjects, one composition hint, no contradictions.
+    // Image-prompt rules (kept short; originally tuned for SD 1.5 CLIP ~77 tokens, still used with Z-Image Turbo):
+    // few concrete subjects, one composition hint, no contradictions.
     // See composeImagePromptForSD() — we cap phrases, lead with "wide shot", strip other-room names from LLM mood.
     const SD_COMPOSITION_HINT = "wide establishing shot, full scene";
     const SD_MAX_KEY_PHRASES = 4;
@@ -487,11 +489,13 @@
     let useLocalTts = false;
 
     async function detectLocalModels() {
-      if (!["localhost", "127.0.0.1", "0.0.0.0"].includes(location.hostname)) return;
-      // Check LLM, SD, and TTS availability independently
+      // GitHub Pages / any hosted link: skip disk probe (no /local_models there).
+      // Weights come from HuggingFace and stay cached in OPFS for the next visit.
+      if (!["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(location.hostname)) return;
+      // Check LLM, Z-Image, and TTS independently (localhost + setup_local.sh only)
       const [llmOk, imgOk, ttsOk] = await Promise.all([
         fetch(`${LOCAL_MODELS_BASE}/${LLM_MODEL_ID}/config.json`, { method: "HEAD" }).then(r => r.ok).catch(() => false),
-        fetch(`${LOCAL_MODELS_BASE}/microsoft/stable-diffusion-v1.5-webnn/text-encoder.onnx`, { method: "HEAD" }).then(r => r.ok).catch(() => false),
+        fetch(`${LOCAL_MODELS_BASE}/webnn/Z-Image-Turbo/onnx/transformer_model_q4f16.onnx_data`, { method: "HEAD" }).then(r => r.ok && Number(r.headers.get("content-length") || "0") === 2032271360).catch(() => false),
         fetch(`${LOCAL_MODELS_BASE}/${TTS_MODEL_ID}/config.json`, { method: "HEAD" }).then(r => r.ok).catch(() => false),
       ]);
       useLocalLlm = llmOk;
@@ -3383,7 +3387,7 @@
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // IMAGE ENGINE — SD 1.5 via web-txt2img worker
+    // IMAGE ENGINE — Z-Image Turbo via web-txt2img worker (no NSFW checker)
     // ═══════════════════════════════════════════════════════════════════════════
     let imgClient = null;
     let imgReady = false;
@@ -3398,51 +3402,48 @@
     }
 
     async function loadImageModel(onProgress) {
-      onProgress({ text: `Loading SD 1.5 image model${useLocalImg ? " (local)" : ""}…` });
+      onProgress({ text: `Loading Z-Image Turbo${useLocalImg ? " (local)" : ""}…` });
       try {
         imgClient = Txt2ImgWorkerClient.createDefault();
-        const wasmBase = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
         const wasmThreads = sdWasmThreadCount();
         const isolated = typeof crossOriginIsolated !== "undefined" && crossOriginIsolated;
         const imgLoadOpts = {
-          // v1.1.2 used WebGPU for SD and it worked. v1.1.5 forced WASM when Gemma holds WebGPU,
-          // which broke image gen on many setups. Prefer WebGPU again; WASM is fallback only.
-          // IMG_DEFER_AFTER_LLM_MS pauses after each LLM turn so SD does not contend with Gemma.
-          backendPreference: ["webgpu", "wasm"],
-          wasmPaths: wasmBase,
+          // Z-Image Turbo is WebGPU-only (6B DiT). WASM is not a viable fallback.
+          // Adapter pins ORT 1.29 itself — do not pass 1.22 wasmPaths (Gemma still uses 1.22).
+          backendPreference: ["webgpu"],
           wasmNumThreads: wasmThreads,
           wasmSimd: true,
         };
         if (!isolated && wasmThreads === 1) {
-          onProgress({ text: "SD 1.5 WASM fallback: single-thread (use scripts/serve-threaded.py for COOP/COEP)…" });
+          onProgress({ text: "Z-Image Turbo: WebGPU required (no WASM fallback)…" });
         }
-        // Point SD 1.5 adapter at local ONNX files when available
+        // Point Z-Image adapter at local ONNX files when available
         if (useLocalImg) {
-          imgLoadOpts.modelBaseUrl = `${LOCAL_MODELS_BASE}/microsoft/stable-diffusion-v1.5-webnn`;
+          imgLoadOpts.modelBaseUrl = `${LOCAL_MODELS_BASE}/webnn/Z-Image-Turbo`;
         }
         const res = await imgClient.load(IMG_MODEL_ID, imgLoadOpts, (p) => {
           const pct = p?.pct != null ? ` ${p.pct}%` : "";
-          onProgress({ text: `SD 1.5: ${p?.message || "loading"}${pct}`, pct: p?.pct });
+          onProgress({ text: `Z-Image Turbo: ${p?.message || "loading"}${pct}`, pct: p?.pct });
         });
         if (res && res.ok) {
           imgReady = true;
-          onProgress({ text: `SD 1.5 loaded (backend=${res.backendUsed || "?"}, wasmThreads=${wasmThreads}).`, pct: 100 });
+          onProgress({ text: `Z-Image Turbo loaded (backend=${res.backendUsed || "?"}).`, pct: 100 });
           return true;
         }
         lastImgError = res?.message || res?.reason || "unknown error";
-        onProgress({ text: `SD 1.5 load failed: ${lastImgError}` });
+        onProgress({ text: `Z-Image Turbo load failed: ${lastImgError}` });
         return false;
       } catch (e) {
         lastImgError = e.message || String(e);
-        onProgress({ text: `SD 1.5 load failed: ${lastImgError}` });
+        onProgress({ text: `Z-Image Turbo load failed: ${lastImgError}` });
         return false;
       }
     }
 
-    /** Generate an image with SD 1.5. Returns blob URL or null; sets lastImgError on failure. */
+    /** Generate an image with Z-Image Turbo. Returns blob URL or null; sets lastImgError on failure. */
     async function generateSceneImage(fullPrompt, onStatus) {
       if (!imgClient || !imgReady) {
-        lastImgError = "SD 1.5 not loaded";
+        lastImgError = "Z-Image Turbo not loaded";
         return null;
       }
       lastImgError = null;
@@ -3451,7 +3452,7 @@
       let abortFn = null;
       try {
         const { promise, abort } = imgClient.generate(
-          { model: IMG_MODEL_ID, prompt: fullPrompt, seed, steps: IMG_STEPS, guidanceScale: IMG_GUIDANCE },
+          { model: IMG_MODEL_ID, prompt: fullPrompt, seed, steps: IMG_STEPS, width: IMG_WIDTH, height: IMG_HEIGHT },
           (e) => {
             const step = e.count != null && e.total != null ? ` step ${e.count}/${e.total}` : "";
             if (onStatus) onStatus(`Painting scene…${step}`);
@@ -3464,7 +3465,7 @@
           promise,
           new Promise((_, reject) => {
             timer = setTimeout(
-              () => reject(new Error(`SD 1.5 timed out after ${IMG_GENERATION_TIMEOUT_MS / 1000}s`)),
+              () => reject(new Error(`Z-Image Turbo timed out after ${IMG_GENERATION_TIMEOUT_MS / 1000}s`)),
               IMG_GENERATION_TIMEOUT_MS
             );
           }),
@@ -3978,7 +3979,7 @@
       generateAndShowImage(imagePrompts);
     }
 
-    /** Truncate LLM image text at clause boundary (4B rambles; SD 1.5 needs a short tail). */
+    /** Truncate LLM image text at clause boundary (4B rambles; keep a short tail for the image model). */
     function truncateImageMood(text, maxChars) {
       if (!text) return "";
       const t = text.trim();
@@ -3995,7 +3996,7 @@
       return breakAt(t, maxChars);
     }
 
-    /** Map NPC title to a short visual cue (SD 1.5 handles concrete words better than proper names alone). */
+    /** Map NPC title to a short visual cue (concrete words work better than proper names alone). */
     function npcSdCue(name) {
       const n = String(name || "").toLowerCase();
       if (n.includes("hermit")) return "old hermit, full figure";
@@ -4046,8 +4047,8 @@
     }
 
     /**
-     * Build a short SD 1.5 prompt: composition hint, ≤4 subject phrases, tiny mood, tiny style.
-     * SD 1.5 ignores extra concepts; too many = macro crops or random picks.
+     * Build a short image prompt: composition hint, ≤4 subject phrases, tiny mood, tiny style.
+     * Extra concepts still get ignored or randomly picked; keep it short for Z-Image Turbo too.
      */
     function composeImagePromptForSD(room, llmPrompt) {
       const wb = activeWorldBible;
@@ -4118,7 +4119,7 @@
 
       if (!imgReady) {
         setImgStatus("Image model not loaded");
-        setDebug([`IMG skipped: SD 1.5 not loaded (text-only mode)`]);
+        setDebug([`IMG skipped: Z-Image Turbo not loaded (text-only mode)`]);
         return;
       }
 
@@ -4132,7 +4133,7 @@
         const { full, keysPrefix, mood, style, llmRaw } = composeImagePromptForSD(room, llmPrompt);
 
         setDebug([
-          `IMG → SD 1.5 (wide shot, ≤${SD_MAX_KEY_PHRASES} subjects, short):`,
+          `IMG → Z-Image Turbo ${IMG_WIDTH}×${IMG_HEIGHT}, ${IMG_STEPS} steps:`,
           `  LLM raw: ${llmRaw || "(none)"}`,
           `  keys:    ${keysPrefix || "(none)"}`,
           `  mood:    ${mood || "(stripped / none)"}`,
@@ -4338,7 +4339,7 @@
       if (useLocalLlm || useLocalImg || useLocalTts) {
         const parts = [
           useLocalLlm ? "LLM" : null,
-          useLocalImg ? "SD 1.5" : null,
+          useLocalImg ? "Z-Image Turbo" : null,
           useLocalTts ? "Kokoro TTS" : null,
         ].filter(Boolean).join(" + ");
         setLoad({ text: `Local model files detected (${parts}) — loading from disk where available.` });

@@ -1,24 +1,28 @@
 # JMR's LLM Adventure — browser edition
 
-In-browser text adventure: **Gemma 4B** (Transformers.js) narrates and runs game logic; **Stable Diffusion 1.5** draws scenes. Same design idea as the Python engine in [Collosol-Cave-with-local-LLM](https://github.com/jmrothberg/Collosol-Cave-with-local-LLM/tree/main/llm_adventure).
+In-browser text adventure: **Gemma 4B** (Transformers.js) narrates and runs game logic; **Z-Image Turbo** draws scenes. Same design idea as the Python engine in [Collosol-Cave-with-local-LLM](https://github.com/jmrothberg/Collosol-Cave-with-local-LLM/tree/main/llm_adventure).
 
 | File | Role |
 |------|------|
-| [`adventure.html`](adventure.html) | Full game UI + engine |
+| [`adventure.html`](adventure.html) | Full game UI + engine (**v1.1.9**) |
+| [`zimage_test.html`](zimage_test.html) | Standalone Z-Image Turbo generate UI |
+| [`tts_test.html`](tts_test.html) | Standalone Kokoro TTS test |
 | This README | Setup, generation, save/load, JSON behavior |
 
 ---
 
 ## Quick start (GitHub Pages — recommended)
 
-**No install.** Use a recent **Chrome or Edge** with **WebGPU** if you can (first visit downloads ~5 GB of models from HuggingFace, then caches them).
+**No install.** Use a recent **Chrome or Edge** with **WebGPU** (first visit downloads ~8.8 GB from HuggingFace, then caches in the browser).
 
 | Link | Notes |
 |------|--------|
 | **[Play (full URL)](https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/adventure.html)** | Main entry point |
 | **[Short redirect](https://jmrothberg.github.io/JMR-LLM-Adventure/adventure.html)** | Repo-root stub → same game |
+| **[Z-Image test](https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/zimage_test.html)** | Prompt / resolution / steps / seed (downloads ~5.6 GB on first visit) |
+| **[TTS test](https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/tts_test.html)** | Kokoro narrator spike |
 
-GitHub Pages serves the **whole repository**, so `adventure.html` can load `../vendor/web-txt2img/` correctly. You do **not** need a local Python server just to play the hosted build.
+GitHub Pages serves the **whole repository**, so `adventure.html` can load `../vendor/web-txt2img/` correctly. A root `.nojekyll` file turns Jekyll off so `vendor/` is served as-is. You do **not** need a local Python server just to play the hosted build.
 
 **Link previews** (Slack, Discord, iMessage): Open Graph / Twitter tags point at [`og-preview.png`](og-preview.png). Crawlers cache; refresh with [Facebook Sharing Debugger](https://developers.facebook.com/tools/debug/) if needed.
 
@@ -52,11 +56,11 @@ A redirect stub lives at [`adventure.html`](adventure.html) at the repo root.
 
 ## Models — internet vs. local
 
-### Two ways to run (LLM, SD, and Kokoro TTS)
+### Two ways to run (LLM, Z-Image Turbo, and Kokoro TTS)
 
 | Mode | Start | First run | After setup / first visit |
 |------|-------|-----------|---------------------------|
-| **A — Local offline** | `./scripts/setup_local.sh` then `python3 scripts/serve-threaded.py` | Downloads ~5.2 GB to `local_models/` | **Fully offline** on localhost |
+| **A — Local offline** | `./scripts/setup_local.sh` then `python3 scripts/serve-threaded.py` | Downloads ~8.8 GB to `local_models/` | **Fully offline** on localhost |
 | **B — GitHub Pages** | [Play in browser](https://jmrothberg.github.io/JMR-LLM-Adventure/browser_adventure/adventure.html) | Browser downloads from HuggingFace | **Cached in-browser** inference; **Narration** toggle for Kokoro |
 
 ```bash
@@ -71,15 +75,14 @@ Most users don't need to download anything manually. Open the GitHub Pages link 
 | Model | Source | Size | Purpose |
 |-------|--------|------|---------|
 | **Gemma 4 E4B** (ONNX q4) | `onnx-community/gemma-4-E4B-it-ONNX` | ~3.1 GB | Text generation (narrator + game master) |
-| **SD 1.5** (MS WebNN ONNX fp16) | `microsoft/stable-diffusion-v1.5-webnn` | ~1.9 GB | Scene illustration |
-| **CLIP tokenizer** | `Xenova/clip-vit-base-patch16` | ~2 MB | Prompt encoding for SD 1.5 |
+| **Z-Image Turbo** (WebNN ONNX q4f16) | `webnn/Z-Image-Turbo` | ~5.6 GB | Scene illustration (no NSFW checker) |
 | **Kokoro 82M TTS** (ONNX q8) | `onnx-community/Kokoro-82M-v1.0-ONNX` | ~86 MB | Optional narrator speech (header toggle) |
 
-First load is **~5.1 GB** total (browser-cached afterward). **WebGPU** (Chrome/Edge 113+) is strongly recommended for Gemma/SD; Kokoro TTS uses **WASM/CPU** only.
+First load is **~8.8 GB** total (browser-cached afterward). **WebGPU** (Chrome/Edge 113+) is required for Z-Image Turbo; Gemma prefers WebGPU; Kokoro TTS uses **WASM/CPU** only.
 
 ### Optional: fully offline / local files
 
-For faster loading or air-gapped machines, download the model files once to `local_models/` in the repo root. The game auto-detects each model independently on localhost — you can have the LLM local and SD remote, or both local.
+For faster loading or air-gapped machines, download the model files once to `local_models/` in the repo root. The game auto-detects each model independently on localhost — you can have the LLM local and Z-Image remote, or both local.
 
 **Prerequisite:** `pip install huggingface_hub` (one time).
 
@@ -87,6 +90,7 @@ For faster loading or air-gapped machines, download the model files once to `loc
 ./scripts/setup_local.sh
 # or: python3 scripts/download_models.py
 # TTS only: python3 scripts/download_models.py --only kokoro
+# Z-Image only: python3 scripts/download_models.py --only zimage
 ```
 
 Manual download (same files):
@@ -103,28 +107,29 @@ snapshot_download('onnx-community/gemma-4-E4B-it-ONNX',
         'onnx/decoder_model_merged_q4.onnx','onnx/decoder_model_merged_q4.onnx_data',
         'onnx/decoder_model_merged_q4.onnx_data_1'],
     local_dir='local_models/onnx-community/gemma-4-E4B-it-ONNX')
-# SD 1.5 ONNX (fp16) — ~1.9 GB
-snapshot_download('microsoft/stable-diffusion-v1.5-webnn',
-    allow_patterns=['text-encoder.onnx',
-        'sd-unet-v1.5-model-b2c4h64w64s77-float16-compute-and-inputs-layernorm.onnx',
-        'Stable-Diffusion-v1.5-vae-decoder-float16-fp32-instancenorm.onnx'],
-    local_dir='local_models/microsoft/stable-diffusion-v1.5-webnn')
-# CLIP tokenizer (used by SD 1.5) — ~2 MB
-snapshot_download('Xenova/clip-vit-base-patch16',
-    allow_patterns=['tokenizer.json','tokenizer_config.json','config.json'],
-    local_dir='local_models/Xenova/clip-vit-base-patch16')
+# Z-Image Turbo ONNX (q4f16, no safety checker) — ~5.6 GB
+snapshot_download('webnn/Z-Image-Turbo',
+    allow_patterns=['tokenizer/*',
+        'onnx/text_encoder_model_q4f16.onnx','onnx/text_encoder_model_q4f16.onnx_data',
+        'onnx/text_encoder_model_q4f16.onnx_data_1',
+        'onnx/transformer_model_q4f16.onnx','onnx/transformer_model_q4f16.onnx_data',
+        'onnx/transformer_model_q4f16.onnx_data_1',
+        'onnx/scheduler_step_model_f16.onnx','onnx/vae_pre_process_model_f16.onnx',
+        'onnx/vae_decoder_model_f16.onnx'],
+    local_dir='local_models/webnn/Z-Image-Turbo')
 # Kokoro 82M TTS — ~86 MB
 snapshot_download('onnx-community/Kokoro-82M-v1.0-ONNX',
-    allow_patterns=['config.json','onnx/*.onnx','onnx/*.onnx_data*','voices/af_heart.bin'],
+    allow_patterns=['config.json','tokenizer.json','tokenizer_config.json',
+        'onnx/*.onnx','onnx/*.onnx_data*','voices/af_heart.bin'],
     local_dir='local_models/onnx-community/Kokoro-82M-v1.0-ONNX')
 "
 ```
 
-Total: **~5.2 GB**. The `local_models/` directory is git-ignored.
+Total: **~8.8 GB**. The `local_models/` directory is git-ignored.
 
-**TTS spike:** `browser_adventure/tts_test.html` — standalone Kokoro vs Web Speech test (serve via `python3 scripts/serve-threaded.py`).
+**Image spike:** `browser_adventure/zimage_test.html` — standalone Z-Image Turbo (resolution / steps / seed). Localhost uses `local_models/webnn/Z-Image-Turbo` when present; GitHub Pages downloads from HuggingFace. **TTS spike:** `browser_adventure/tts_test.html`. Serve via `python3 scripts/serve-threaded.py`.
 
-When serving from localhost, the game probes for each model's files at startup and reports what it found (e.g. "Local model files detected (LLM + SD 1.5 + Kokoro TTS)").
+When serving from localhost, the game probes for each model's files at startup and reports what it found (e.g. "Local model files detected (LLM + Z-Image Turbo + Kokoro TTS)").
 
 ---
 
@@ -142,7 +147,7 @@ flowchart LR
     C --> D[Gemma generates text]
     D --> E[Parse narration plus JSON block]
     E --> F[Apply state_updates to in-memory state]
-    F --> G[Optional SD 1.5 image from images array]
+    F --> G[Optional Z-Image Turbo image from images array]
     H --> G
   end
   G --> A
@@ -167,7 +172,7 @@ Multi-item lists work: `take the key, lantern and staff`. Item matching tolerate
 2. If not handled locally, input is appended to a **structured snapshot** of the game (location, inventory, map, flags, notes, recent dialogue).
 3. The model receives **system instructions** that tell it exactly how to format its reply: prose first, then a fenced ` ```json ` block with `state_updates` and `images`.
 4. JavaScript **strips** the JSON from what you read and **applies** the directives (move, connect rooms, items, health, flags, etc.).
-5. **Images** are separate: the first image prompt (plus a fixed art-style suffix) is sent to **Stable Diffusion 1.5** in a Web Worker. Room images are **cached in memory** (blob URLs) so revisiting a room does not always re-render.
+5. **Images** are separate: the first image prompt (plus a fixed art-style suffix) is sent to **Z-Image Turbo** in a Web Worker. Room images are **cached in memory** (blob URLs) so revisiting a room does not always re-render.
 
 So: **the LLM invents the wording and proposes state changes**; **the engine enforces structure** by parsing JSON and updating a single canonical `GameState` object.
 
@@ -191,7 +196,7 @@ The string **`SYSTEM_INSTRUCTIONS`** tells the model:
 - Write **2–5 sentences** of visible narration.
 - Then output **one JSON object** (in ` ```json ` fences) with:
   - **`state_updates`**: tools like `move_to`, `connect`, `place_items`, `room_take`, `add_items`, `remove_items`, `change_health`, `set_context`, `set_flag`, `add_note`.
-  - **`images`**: at least one short **English** visual description for the scene (used as an SD prompt fragment).
+  - **`images`**: at least one short **English** visual description for the scene (used as a Z-Image Turbo prompt fragment).
 
 The engine **only** changes inventory, map, health, etc. when those fields appear in parsed JSON. If the model forgets JSON or breaks syntax, you may get **narration-only** turns (see Debug panel) with little or no state change.
 
@@ -215,7 +220,7 @@ All edits are in **[`adventure.html`](adventure.html)** (search within the file)
 1. Replace or edit **`DEFAULT_WORLD_BIBLE`**:
    - **`locations`**: names + short descriptions (used for hints and win heuristics).
    - **`npcs`**, **`monsters`**, **`riddles`**, **`key_items`**, **`item_locations`**, **`objectives`**, **`win_condition`**, **`progression_hints`**, **`mechanics`**.
-2. Set **`global_theme`** / **`theme`** to a string that describes art direction; **`IMAGE_THEME`** is also appended to SD prompts—keep them aligned for consistent pictures.
+2. Set **`global_theme`** / **`theme`** to a string that describes art direction; **`IMAGE_THEME`** is also appended to every image prompt—keep them aligned for consistent pictures.
 3. Optionally adjust **`SYSTEM_INSTRUCTIONS`** examples so they match your genre (e.g. sci-fi room names instead of caves).
 
 ### B. Stricter or looser narrator behavior
@@ -229,13 +234,13 @@ Edit the **`kickoff`** string inside **`startStory()`** (what the model sees for
 
 ### D. Image look
 
-- **`IMAGE_THEME`**: appended to every SD prompt.
-- **`IMG_STEPS`** / **`IMG_GUIDANCE`**: quality vs. speed (SD 1.5).
+- **`IMAGE_THEME`**: appended to every image prompt.
+- **`IMG_STEPS`** / **`IMG_WIDTH`** / **`IMG_HEIGHT`**: Z-Image Turbo (3–9 steps; 512 or 1024 square).
 
 ### E. Different LLM or image model
 
 - **`LLM_MODEL_ID`**: any Transformers.js ONNX chat model you have tested (this project defaults to Gemma 4 E4B).
-- **`IMG_MODEL_ID`**: wired to `web-txt2img` registry (default `sd-1.5`). Changing this may require different `generate()` parameters—see the compare demo in [Collosol-Cave-with-local-LLM](https://github.com/jmrothberg/Collosol-Cave-with-local-LLM/blob/main/llm_adventure/diffusers-webgpu-compare-test.html).
+- **`IMG_MODEL_ID`**: wired to `web-txt2img` registry (default `z-image-turbo`). Standalone generate UI: [zimage_test.html](zimage_test.html). `sd-1.5` remains in the registry if you switch back.
 
 ---
 
@@ -252,7 +257,7 @@ Edit the **`kickoff`** string inside **`startStory()`** (what the model sees for
 | `set_context` | LLM “memory” string stored in state. |
 | `set_flag` | `{ name, value }` in `game_flags`. |
 | `add_note` | Quest log line. |
-| `images` | String array; first entry drives SD when a new room image is needed. |
+| `images` | String array; first entry drives Z-Image Turbo when a new room image is needed. |
 
 Win detection uses **`win_condition`** text plus **`game_flags`** / inventory heuristics (see `checkWinCondition` in the script).
 
@@ -386,7 +391,7 @@ The live setting is **`activeWorldBible`** (starts as **`DEFAULT_WORLD_BIBLE`** 
 
 ## Help, hints, and solvability
 
-**Fast local commands (no LLM):** **`look`**, **`inventory`** / **`inv`**, **`map`**. Everything else—including **`help`**, **`hint`**, goals, strategy, or “what should I do”—goes through the **narrator LLM** in one turn.
+**Fast local commands (no LLM):** **`look`**, **`inventory`** / **`inv`**, **`map`**, **`go`**, take/drop/examine, **`wait`**, and bare **`help`** / **`?`** (engine command list). Story hints (**`hint`**, **`stuck`**, **`goals`**, **`how do i win`**, **`what should i do`**, …) go through the **narrator LLM** in one turn.
 
 **Normal play (lean prompt):** The model gets **current state JSON** plus **this room’s** bible cues (description, NPCs, monsters, blockers, items tied to this room). It does **not** get a scripted “next puzzle step” line every turn; pacing and hint strength are up to the model.
 
@@ -423,7 +428,7 @@ No npm install, GPU, or Ollama required. These tests do **not** re-run LLM gener
 
 The browser page is intentionally smaller in a few areas:
 
-- No **MFLUX** / local FLUX paths; images are **only** SD 1.5 via ONNX in the worker.
+- No **MFLUX** / local FLUX paths; images are **Z-Image Turbo** via ONNX in the worker (`sd-1.5` still in the registry).
 - **Advanced directives** from the Python engine (timers, chain reactions, etc.) are not implemented in the browser `applyLlmDirectives`—only the table above.
 - Per-turn play uses **fast-path commands** for movement, inventory, look/map, and unambiguous mechanics; everything else is narrator-style prose+JSON via Gemma. See [What generates the story](#what-generates-the-story) above.
 
@@ -435,9 +440,8 @@ For full feature parity (advanced directives, Apple-Silicon-class models, FLUX i
 
 ## Dependencies (all loaded automatically)
 
-- **Gemma 4 E4B** — ONNX q4, loaded via [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) (3.1 GB).
-- **SD 1.5** — Microsoft WebNN ONNX fp16, loaded via **`vendor/web-txt2img/`** (1.9 GB).
-- **CLIP tokenizer** — used by SD 1.5 for prompt encoding (2 MB).
+- **Gemma 4 E4B** — ONNX q4, loaded via [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) **4.2.0** (~3.1 GB). Gemma’s ONNX Runtime is **1.22**.
+- **Z-Image Turbo** — `webnn/Z-Image-Turbo` ONNX via **`vendor/web-txt2img/`** (~5.6 GB). The adapter pins **onnxruntime-web 1.29** (JSPI/WebGPU). Safety checker is not loaded. Localhost uses `local_models/webnn/Z-Image-Turbo` when the full ~2 GB transformer weight is present; otherwise (and on GitHub Pages) it downloads from HuggingFace.
 - **Kokoro 82M TTS** — ONNX q8 via [`kokoro-js`](https://www.npmjs.com/package/kokoro-js), WASM/CPU narrator (`af_heart` voice); toggle in header; Web Speech fallback if load fails (~86 MB).
 
 See [Models — internet vs. local](#models--internet-vs-local) above for download details and sizes.
@@ -446,4 +450,5 @@ See [Models — internet vs. local](#models--internet-vs-local) above for downlo
 
 ## More documentation
 
+- Playbook for small-model agent patterns: [`MAKING_ADVENTURES_GREAT_WITH_SMALL_MODELS.md`](MAKING_ADVENTURES_GREAT_WITH_SMALL_MODELS.md)
 - Python engine source (full prompts, validation, image pipeline): [Collosol-Cave-with-local-LLM/llm_adventure](https://github.com/jmrothberg/Collosol-Cave-with-local-LLM/tree/main/llm_adventure)

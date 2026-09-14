@@ -13,3 +13,7 @@ local_models/
 
 # Logs
 *.log
+
+# Python
+scripts/__pycache__/
+__pycache__/

@@ -7,6 +7,7 @@ which ONNX Runtime Web needs for full performance.
 Usage:
     python3 scripts/serve-threaded.py [port]   # default 8080
     # Open http://localhost:8080/browser_adventure/adventure.html
+    # Image spike: http://localhost:8080/browser_adventure/zimage_test.html
 """
 
 import os

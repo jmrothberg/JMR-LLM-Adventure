@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Z-Image Turbo Test — JMR LLM Adventure</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/ort.bundle.min.mjs",
+      "onnxruntime-web/webgpu": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/ort.webgpu.bundle.min.mjs",
+      "@huggingface/transformers": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/+esm"
+    }
+  }
+  </script>
+  <style>
+    :root { --bg:#0a0a12; --panel:#14141f; --border:#252535; --text:#d8d0c4; --muted:#8a8898; --accent:#c9a550; --ok:#7dffb2; --err:#ff8a8a; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { min-height:100vh; background:var(--bg); color:var(--text); font-family:system-ui,sans-serif; font-size:14px; line-height:1.5; padding:20px; max-width:980px; margin:0 auto; }
+    h1 { color:var(--accent); font-size:1.2rem; margin-bottom:4px; }
+    .sub { color:var(--muted); font-size:0.85rem; margin-bottom:16px; }
+    label { display:block; margin:12px 0 4px; color:var(--muted); font-size:0.8rem; }
+    textarea { width:100%; min-height:90px; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font:inherit; resize:vertical; }
+    select, input[type="number"] { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px; font:inherit; }
+    .row { display:flex; flex-wrap:wrap; gap:12px; margin:12px 0; align-items:flex-end; }
+    .field { display:flex; flex-direction:column; gap:4px; }
+    .field span { color:var(--muted); font-size:0.8rem; }
+    button { background:var(--border); color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:6px; cursor:pointer; font:inherit; }
+    button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+    button:disabled { opacity:0.45; cursor:not-allowed; }
+    #log { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:10px; min-height:140px; max-height:280px; overflow:auto; font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; margin-top:12px; }
+    #status { margin:8px 0; color:var(--muted); }
+    a { color:var(--accent); }
+    #preview { margin-top:16px; background:var(--panel); border:1px solid var(--border); border-radius:8px; min-height:200px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+    #preview img { max-width:100%; height:auto; display:block; }
+    #preview .placeholder { color:var(--muted); padding:40px; }
+  </style>
+</head>
+<body>
+  <h1>Z-Image Turbo test</h1>
+  <p class="sub">Standalone image spike — no Gemma. Safety checker is not loaded. Localhost uses visible files in <code>local_models/webnn/Z-Image-Turbo</code> when present; GitHub Pages (and localhost without that folder) downloads ~5.6 GB from HuggingFace on first load. Serve via <code>python3 scripts/serve-threaded.py</code>.</p>
+
+  <div id="status">Checking WebGPU and local model…</div>
+
+  <label for="prompt">Prompt</label>
+  <textarea id="prompt">Dark fantasy cave with glowing crystals, ancient stone architecture, misty atmosphere, wide establishing shot</textarea>
+
+  <div class="row">
+    <label class="field"><span>Resolution</span>
+      <select id="resolution">
+        <option value="512" selected>512 × 512</option>
+        <option value="1024">1024 × 1024</option>
+      </select>
+    </label>
+    <label class="field"><span>Steps (3–9)</span>
+      <input id="steps" type="number" min="3" max="9" value="9">
+    </label>
+    <label class="field"><span>Seed</span>
+      <input id="seed" type="number" min="0" max="2147483647" value="42">
+    </label>
+    <button type="button" id="btn-rand">Random seed</button>
+  </div>
+
+  <div class="row">
+    <button class="primary" id="btn-load">Load Z-Image Turbo</button>
+    <button id="btn-gen" disabled>Generate</button>
+  </div>
+
+  <div id="preview"><div class="placeholder">No image yet</div></div>
+  <div id="log"></div>
+
+  <script type="module">
+    import { Txt2ImgWorkerClient } from "../vendor/web-txt2img/index.js";
+
+    const IMG_MODEL_ID = "z-image-turbo";
+    const LOCAL_MODELS_BASE = "/local_models";
+    const $ = (id) => document.getElementById(id);
+    const logEl = $("log");
+    let client = null;
+    let loaded = false;
+    let useLocal = false;
+    let lastUrl = null;
+
+    function log(msg) {
+      const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logEl.textContent = (logEl.textContent ? logEl.textContent + "\n" : "") + line;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    function setStatus(msg) { $("status").textContent = msg; }
+
+    $("btn-rand").addEventListener("click", () => {
+      $("seed").value = Math.floor(Math.random() * 2147483647);
+    });
+    $("resolution").addEventListener("change", () => {
+      $("steps").value = $("resolution").value === "512" ? 9 : 3;
+    });
+
+    async function probeLocal() {
+      if (!["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(location.hostname)) return false;
+      try {
+        const r = await fetch(`${LOCAL_MODELS_BASE}/webnn/Z-Image-Turbo/onnx/transformer_model_q4f16.onnx_data`, { method: "HEAD" });
+        // Tiny scheduler.onnx appears first during download; require the ~2 GB weight to be complete.
+        return r.ok && Number(r.headers.get("content-length") || "0") === 2032271360;
+      } catch { return false; }
+    }
+
+    function sourceStatus(hasGpu, local) {
+      const gpu = hasGpu ? "WebGPU available. " : "No WebGPU — load will fail. ";
+      if (local) return gpu + "Using local_models/webnn/Z-Image-Turbo (visible files on disk).";
+      if (["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(location.hostname)) {
+        return gpu + "No local files — will download ~5.6 GB from HuggingFace. For a fast visible folder: python3 scripts/download_models.py --only zimage";
+      }
+      return gpu + "GitHub Pages: will download ~5.6 GB from HuggingFace on first load (complete files cached in this browser).";
+    }
+
+    async function init() {
+      const hasGpu = !!navigator.gpu;
+      useLocal = await probeLocal();
+      setStatus(sourceStatus(hasGpu, useLocal));
+      log(`probe: webgpu=${hasGpu}, useLocal=${useLocal}, host=${location.hostname}`);
+      if (!hasGpu) $("btn-load").disabled = true;
+    }
+
+    $("btn-load").addEventListener("click", async () => {
+      $("btn-load").disabled = true;
+      const t0 = performance.now();
+      try {
+        useLocal = await probeLocal();
+        client = Txt2ImgWorkerClient.createDefault();
+        const opts = {
+          backendPreference: ["webgpu"],
+        };
+        if (useLocal) opts.modelBaseUrl = `${LOCAL_MODELS_BASE}/webnn/Z-Image-Turbo`;
+        log(`Loading ${IMG_MODEL_ID} from ${useLocal ? "local_models/" : "HuggingFace"} (ORT 1.29, no NSFW checker)…`);
+        const res = await client.load(IMG_MODEL_ID, opts, (p) => {
+          if (p?.message) setStatus(`${p.message}${p.pct != null ? ` ${p.pct}%` : ""}`);
+        });
+        if (!res || !res.ok) throw new Error(res?.message || res?.reason || "load failed");
+        loaded = true;
+        const ms = Math.round(performance.now() - t0);
+        log(`Load OK in ${ms} ms, backend=${res.backendUsed || "?"}`);
+        setStatus(`Z-Image Turbo loaded (${ms} ms). Safety checker not loaded.`);
+        $("btn-gen").disabled = false;
+      } catch (e) {
+        log(`Load FAILED: ${e && e.message ? e.message : String(e)}`);
+        setStatus("Load failed — see log");
+        $("btn-load").disabled = false;
+      }
+    });
+
+    $("btn-gen").addEventListener("click", async () => {
+      if (!loaded || !client) { log("Load model first"); return; }
+      const prompt = $("prompt").value.trim();
+      if (!prompt) return;
+      let steps = parseInt($("steps").value, 10);
+      if (steps < 3) steps = 3;
+      if (steps > 9) steps = 9;
+      $("steps").value = steps;
+      const resPx = parseInt($("resolution").value, 10);
+      const seed = parseInt($("seed").value, 10) >>> 0;
+      $("btn-gen").disabled = true;
+      const t0 = performance.now();
+      log(`Generate: ${resPx}×${resPx}, steps=${steps}, seed=${seed}`);
+      setStatus("Generating…");
+      try {
+        const { promise } = client.generate(
+          { model: IMG_MODEL_ID, prompt, seed, steps, width: resPx, height: resPx },
+          (e) => {
+            const step = e.count != null && e.total != null ? ` step ${e.count}/${e.total}` : "";
+            setStatus(`Generating…${step}`);
+          }
+        );
+        const res = await promise;
+        if (!res || !res.ok || !res.blob) throw new Error(res?.message || res?.reason || "no blob");
+        if (lastUrl) URL.revokeObjectURL(lastUrl);
+        lastUrl = URL.createObjectURL(res.blob);
+        $("preview").innerHTML = "";
+        const img = document.createElement("img");
+        img.alt = prompt;
+        img.src = lastUrl;
+        $("preview").appendChild(img);
+        const ms = Math.round(res.timeMs ?? (performance.now() - t0));
+        log(`OK ${ms} ms (${(ms / 1000).toFixed(1)}s)`);
+        setStatus(`Done in ${ms} ms`);
+      } catch (e) {
+        log(`Generate FAILED: ${e.message || e}`);
+        setStatus("Generate failed — see log");
+      } finally {
+        $("btn-gen").disabled = false;
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

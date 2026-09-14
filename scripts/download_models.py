@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download local_models/ assets for offline play: Gemma, SD 1.5, CLIP, Kokoro TTS."""
+"""Download local_models/ assets for offline play: Gemma, Z-Image Turbo, Kokoro TTS."""
 
 from __future__ import annotations
 
@@ -34,6 +34,27 @@ def dl_gemma(local_dir: Path) -> None:
             "onnx/decoder_model_merged_q4.onnx_data_1",
         ],
         local_dir=str(local_dir / "onnx-community/gemma-4-E4B-it-ONNX"),
+    )
+
+
+def dl_zimage(local_dir: Path) -> None:
+    # Safety checker ONNX is intentionally omitted (adventure + zimage_test.html skip NSFW check).
+    print("→ Z-Image Turbo WebNN ONNX (q4f16, no safety checker) ~5.6 GB")
+    snapshot_download(
+        "webnn/Z-Image-Turbo",
+        allow_patterns=[
+            "tokenizer/*",
+            "onnx/text_encoder_model_q4f16.onnx",
+            "onnx/text_encoder_model_q4f16.onnx_data",
+            "onnx/text_encoder_model_q4f16.onnx_data_1",
+            "onnx/transformer_model_q4f16.onnx",
+            "onnx/transformer_model_q4f16.onnx_data",
+            "onnx/transformer_model_q4f16.onnx_data_1",
+            "onnx/scheduler_step_model_f16.onnx",
+            "onnx/vae_pre_process_model_f16.onnx",
+            "onnx/vae_decoder_model_f16.onnx",
+        ],
+        local_dir=str(local_dir / "webnn/Z-Image-Turbo"),
     )
 
 
@@ -76,16 +97,17 @@ def dl_kokoro(local_dir: Path) -> None:
     )
 
 
-ALL = ("gemma", "sd", "clip", "kokoro", "tts")
+ALL = ("gemma", "zimage", "kokoro", "tts")
+OPTIONAL = ("sd", "clip")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Download browser adventure models into local_models/")
     p.add_argument(
         "--only",
-        choices=ALL,
+        choices=ALL + OPTIONAL,
         nargs="+",
-        help="Download subset only (default: all). 'tts' is alias for kokoro.",
+        help="Download subset only (default: gemma+zimage+kokoro). 'tts' is alias for kokoro. 'sd'/'clip' are optional.",
     )
     p.add_argument("--dir", type=Path, default=LOCAL_MODELS, help="Target directory (default: local_models/)")
     args = p.parse_args()
@@ -100,6 +122,8 @@ def main() -> None:
 
     if "gemma" in want:
         dl_gemma(local_dir)
+    if "zimage" in want:
+        dl_zimage(local_dir)
     if "sd" in want:
         dl_sd(local_dir)
     if "clip" in want:
@@ -109,7 +133,8 @@ def main() -> None:
 
     print(f"\nDone. Models in {local_dir}")
     print("Serve with: python3 scripts/serve-threaded.py")
-    print("Test TTS:   http://localhost:8080/browser_adventure/tts_test.html")
+    print("Test TTS:    http://localhost:8080/browser_adventure/tts_test.html")
+    print("Test Z-Image: http://localhost:8080/browser_adventure/zimage_test.html")
 
 
 if __name__ == "__main__":
