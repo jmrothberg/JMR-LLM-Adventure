@@ -17,7 +17,9 @@ let map,
   revision = 0
 const report = (s) => ($('status').textContent = s)
 let narrate = true
+let lastLine
 function story(s, role = 'narrator', spoken = s) {
+  lastLine = { spoken, role }
   $('story').textContent = s
   if (narrate && navigator.userActivation.hasBeenActive) say(spoken, role)
 }
@@ -26,7 +28,7 @@ $('read').onclick = () => {
   narrate = !narrate
   $('read').classList.toggle('active', narrate)
   $('read').textContent = narrate ? 'Voice on' : 'Voice off'
-  if (narrate) story($('story').textContent)
+  if (narrate && lastLine) say(lastLine.spoken, lastLine.role)
   else silence()
 }
 function converse() {
