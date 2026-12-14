@@ -25,6 +25,7 @@ On localhost the game loads a completed LFM3 mirror automatically. Whisper Small
 | `default_cave.json`, `realm/quests.mjs` | Locations, puzzle conditions, inventory, and exits |
 | `realm/world.mjs`, `realm/cavern.mjs`, `realm/sculpt.mjs`, `realm/fire.mjs` | Three.js rooms, backgrounds, articulated creatures, and effects |
 | `realm/voice.mjs`, `realm/capture.mjs`, `realm/transcribe.mjs`, `realm/dialogue.mjs` | WebLLM, microphone capture, local Whisper inference, and character voices |
+| `realm/cast.mjs`, `realm/memories.mjs`, `realm/advice.mjs`, `realm/voices/` | Character histories, Kokoro voices, per-quest memory, hints, and recordings |
 | `realm/art/` | Textures, illustrated vistas, keyframes, and MP4 cutscenes |
 | `classic.html` | Gemma and Z-Image text adventure |
 

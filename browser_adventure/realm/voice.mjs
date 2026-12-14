@@ -23,8 +23,10 @@ export async function loadAI(progress) {
     initProgressCallback: (r) => progress(r.text),
   })
 }
-export async function interpret(command, labels) {
+export async function interpret(command, labels, context = '') {
   const prompt =
+    context +
+    '\n' +
     'You match player requests to available adventure game actions. Select exactly one matching action. If unsure, unrelated, negated or impossible choose 0. Output only the integer ID, no explanation.\n' +
     labels.map((s, i) => i + 1 + ' = ' + s).join('\n')
   const result = await engine.chat.completions.create({
@@ -206,4 +208,35 @@ export async function listen(button, report, send, paused, revision) {
       report('Microphone: ' + e.message)
     }
   }
+}
+
+export async function respond(messages, previous) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await engine.chat.completions.create({
+      messages,
+      temperature: attempt ? 0.95 : 0.69,
+      top_p: 0.92,
+      frequency_penalty: 0.25,
+      presence_penalty: 0,
+      max_tokens: 85,
+      extra_body: { enable_thinking: false },
+    })
+    const answer = result.choices[0].message.content
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .replace(/\*[^*]+\*/g, '')
+      .trim()
+      .split('\n')[0]
+      .replace(/^["“]|["”]$/g, '')
+      .replace(
+        /^(?:hermit|dragon|spirit|troll|keeper|well|wyrm|giant):\s*/i,
+        '',
+      )
+      .match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+      ?.slice(0, 2)
+      .join('')
+      .trim()
+    if (answer && !previous.includes(answer) && answer.length < 360)
+      return answer
+  }
+  throw Error('Try asking differently.')
 }

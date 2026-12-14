@@ -1,4 +1,4 @@
-import { actor } from './dialogue.mjs'
+import { actor, roleFor } from './dialogue.mjs'
 import { flames } from './fire.mjs'
 import { RoundedBoxGeometry } from './RoundedBoxGeometry.js'
 import { creature, finish } from './sculpt.mjs'
@@ -342,7 +342,7 @@ export function build(i, ice, bag, actions, run, enter) {
       scene.add(p)
       ticks.push(...departed.animation)
       ticks.push((t) => {
-        if (actor() === a.kind) start = t
+        if (actor() === roleFor(a.kind, ice)) start = t
       })
       ticks.push((t) => {
         const u = Math.min(1, (t - start) / 1.25)

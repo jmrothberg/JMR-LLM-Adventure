@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js'
-import { actor } from './dialogue.mjs'
+import { actor, roleFor } from './dialogue.mjs'
 const loader = new T.TextureLoader(),
   maps = new Map(),
   materials = new Map()
@@ -406,38 +406,401 @@ function dragon(root, ice, ticks, skin, eye, glow) {
 }
 const hotEye = new T.MeshBasicMaterial({ color: 0xffbf4d })
 const coolEye = new T.MeshBasicMaterial({ color: 0xadffff })
-export function creature(root, kind, ice, ticks, glow) {
-  const ghost = kind === 'spirit',
-    giant = kind === 'troll'
-  const eye = ice || ghost ? coolEye : hotEye
-  if (kind === 'dragon')
-    return dragon(
-      root,
-      ice,
-      ticks,
-      finish('scale', ice ? 0xcceefe : 0x935e4c),
-      eye,
-      glow,
-    )
-  const skin = giant
-    ? finish('scale', ice ? 0xb0cddb : 0x93b38a, 0.018)
-    : finish('', ghost ? 0x82dbf4 : 0xba805e)
-  const cloak = finish('cloth', ice || ghost ? 0x94dfff : 0xffaa74)
-  const hair = finish('', giant ? 0x342627 : ghost ? 0xbcfaff : 0xddd3c0)
-  const chest = joint(root, 0, 1.05, 0)
-  if (ghost) {
-    glow(chest, 0x59eeff, 0, 0.23, -0.31, 3.8)
-    for (let j = 0; j < 14; j++) {
-      const spark = glow(chest, 0x8dfaff, 0, 0, 0, 0.2)
-      ticks.push((t) =>
-        spark.position.set(
-          Math.sin(t + j) * 0.64,
-          ((t * 0.54 + j * 0.315) % 1.95) - 1,
-          Math.cos(t + j) * 0.59,
-        ),
+const iceBlue = finish('frost', 0x94eaff),
+  gold = finish('', 0xe9a642),
+  bark = finish('stone', 0xae7442)
+function speakingJaw(p, role, ticks, y, z) {
+  const jaw = joint(p, 0, y, z)
+  ticks.push(
+    (t) =>
+      (jaw.rotation.x =
+        actor() === role ? 0.13 + 0.3 * Math.abs(Math.sin(t * 11)) : 0),
+  )
+  return jaw
+}
+function forge(root, ticks, glow) {
+  const core = joint(root, 0, 1.65)
+  const iron = finish('metal', 0x774330)
+  glow(core, 0xff5109, 0, 0, -0.32, 4)
+  oval(core, hotEye, 0, 0, 0, 0.42, 0.57, 0.4)
+  for (let i = 0; i < 3; i++) {
+    const wheel = part(core, torus, bronze, 0, 0, 0, 0.77 + i * 0.17)
+    for (let j = 0; j < 12; j++)
+      oval(
+        wheel,
+        gold,
+        Math.cos((j * Math.PI) / 6),
+        Math.sin((j * Math.PI) / 6),
+        0,
+        0.068,
       )
+    ticks.push((t) => {
+      wheel.rotation.set(
+        i === 0 ? 0 : 1.15,
+        i === 0 ? 0 : Math.sin(t + i) * 0.55,
+        t * (i === 1 ? -1 : 0.5),
+      )
+    })
+  }
+  const mask = joint(core, 0, 0.12, 0.41)
+  for (const s of [-1, 1]) {
+    oval(mask, iron, s * 0.22, 0.14, 0, 0.29, 0.38, 0.22)
+    oval(mask, hotEye, s * 0.2, 0.08, 0.212, 0.13, 0.046, 0.042).rotation.z =
+      s * 0.32
+    sweep(
+      mask,
+      bronze,
+      [
+        [0, 0.14, 0.25],
+        [s * 0.4, 0.32, 0.2],
+        [s * 0.61, 0.69, 0],
+        [s * 0.57, 1, -0.14],
+      ],
+      [0.065, 0.13, 0.072, 0.002],
+    )
+    sweep(
+      mask,
+      bronze,
+      [
+        [s * 0.42, 0.16, 0.12],
+        [s * 0.34, -0.16, 0.18],
+        [s * 0.13, -0.32, 0.24],
+      ],
+      [0.1, 0.12, 0.006],
+    )
+  }
+  const jaw = speakingJaw(mask, 'spirit', ticks, -0.19, 0)
+  oval(jaw, iron, 0, -0.14, 0.09, 0.26, 0.19, 0.2)
+  for (let j = -2; j <= 2; j++)
+    oval(jaw, hotEye, j * 0.063, -0.13, 0.286, 0.012, 0.081, 0.014)
+  for (let i = 0; i < 24; i++) {
+    const spark = glow(core, 0xff660a, 0, 0, 0, 0.21)
+    ticks.push((t) =>
+      spark.position.set(
+        0.67 * Math.sin(i * 7 + t),
+        ((t + i * 0.309) % 2.5) - 1.25,
+        0.71 * Math.cos(i * 7 + t),
+      ),
+    )
+  }
+  ticks.push((t) => {
+    core.position.y = 1.65 + 0.11 * Math.sin(t * 2)
+    mask.rotation.y = 0.19 * Math.sin(t)
+  })
+}
+function keeper(root, ticks, glow) {
+  const owl = joint(root, 0, 1.14),
+    head = joint(owl, 0, 0.7)
+  const feather = finish('scale', 0x355577)
+  oval(owl, feather, 0, 0, 0, 0.62, 0.9, 0.49)
+  oval(head, bronze, 0, 0, 0, 0.74, 0.57, 0.54)
+  for (const s of [-1, 1]) {
+    sweep(
+      head,
+      feather,
+      [
+        [s * 0.1, 0.19, 0.4],
+        [s * 0.53, 0.4, 0.25],
+        [s * 0.82, 0.79, 0],
+      ],
+      [0.1, 0.2, 0.004],
+    )
+    oval(head, black, s * 0.32, 0.04, 0.48, 0.311, 0.31, 0.1)
+    part(head, torus, gold, s * 0.32, 0.04, 0.57, 0.265)
+    const eye = oval(head, hotEye, s * 0.32, 0.04, 0.57, 0.17, 0.17, 0.07)
+    oval(eye, black, 0, 0, 0.74, 0.48, 0.8, 0.42)
+    const wing = joint(owl, s * 0.48, 0.37)
+    for (let j = 0; j < 9; j++) {
+      oval(
+        wing,
+        j % 3 ? feather : bronze,
+        s * j * 0.079,
+        -0.48 + j * 0.045,
+        0.22 - j * 0.052,
+        0.16,
+        0.69 - j * 0.025,
+        0.12,
+      ).rotation.z = s * (0.13 + j * 0.073)
+    }
+    ticks.push((t) => {
+      wing.rotation.z =
+        s * (0.19 + 0.12 * Math.sin(2 * t) + (actor() === 'keeper' ? 0.45 : 0))
+      eye.scale.y =
+        0.17 * Math.max(0.06, Math.min(1, 9 * Math.abs(Math.sin(t))))
+    })
+    for (let j = 0; j < 3; j++)
+      oval(owl, gold, s * (0.19 + j * 0.1), -0.79, 0.21, 0.056, 0.09, 0.24)
+  }
+  sweep(
+    speakingJaw(head, 'keeper', ticks, -0.08, 0.46),
+    gold,
+    [
+      [0, 0, 0],
+      [0, -0.08, 0.21],
+      [0, -0.36, 0.28],
+    ],
+    [0.095, 0.14, 0.004],
+  )
+  part(owl, torus, gold, 0, -0.11, 0.49, 0.29)
+  oval(owl, bronze, 0, -0.11, 0.49, 0.25, 0.25, 0.075)
+  const hand = joint(owl, 0, -0.11, 0.58)
+  oval(hand, hotEye, 0, 0.095, 0, 0.016, 0.11, 0.02)
+  ticks.push((t) => {
+    head.rotation.z = 0.17 * Math.sin(t)
+    head.rotation.y = 0.3 * Math.sin(t * 0.7)
+    owl.position.y = 1.26 + 0.11 * Math.sin(t * 2)
+    hand.rotation.z = -t
+  })
+}
+function orchard(root, ticks) {
+  const trunk = joint(root, 0, 1.7)
+  sweep(
+    trunk,
+    bark,
+    [
+      [0, -1.62, 0],
+      [0.08, -0.72, 0],
+      [-0.08, 0.31, 0],
+      [0, 1, 0],
+    ],
+    [0.75, 0.48, 0.73, 0.52],
+  )
+  for (let i = 0; i < 10; i++) {
+    const limb = joint(root)
+    limb.rotation.y = i * 0.628
+    sweep(
+      limb,
+      bark,
+      [
+        [0, 1, 0],
+        [0.54, 0.36, 0],
+        [1, 0.13, 0.16],
+        [1.42, 0.02, 0],
+      ],
+      [0.26, 0.23, 0.13, 0.018],
+    )
+  }
+  const face = joint(trunk, 0, 0.64, 0.36)
+  oval(face, bark, 0, 0, 0, 0.62, 0.59, 0.42)
+  oval(face, bark, 0, -0.08, 0.41, 0.14, 0.23, 0.16)
+  oval(
+    speakingJaw(face, 'giant', ticks, -0.3, 0),
+    bark,
+    0,
+    -0.12,
+    0.16,
+    0.43,
+    0.21,
+    0.25,
+  )
+  for (const s of [-1, 1]) {
+    oval(face, coolEye, s * 0.25, 0.05, 0.39, 0.11, 0.06, 0.045)
+    oval(face, bark, s * 0.28, 0.18, 0.37, 0.31, 0.11, 0.14).rotation.z =
+      s * 0.18
+    const arm = joint(trunk, s * 0.52, 0.1)
+    sweep(
+      arm,
+      bark,
+      [
+        [0, 0, 0],
+        [s * 0.56, -0.33, 0],
+        [s * 0.69, -1, 0.29],
+      ],
+      [0.33, 0.26, 0.16],
+    )
+    for (let j = -2; j <= 2; j++)
+      sweep(
+        arm,
+        bark,
+        [
+          [s * 0.69, -0.9, 0.29],
+          [s * 0.69 + j * 0.087, -1.2, 0.41],
+          [s * 0.66 + j * 0.097, -1.43, 0.61],
+        ],
+        [0.07, 0.063, 0.014],
+      )
+    ticks.push(
+      (t) =>
+        (arm.rotation.x =
+          -0.2 +
+          0.15 * Math.sin(t + s) -
+          (actor() === 'giant' && s === 1 ? 0.66 : 0)),
+    )
+    for (let j = 0; j < 4; j++) {
+      const tree = joint(trunk, s * 0.21, 0.61, -0.24)
+      tree.rotation.y = s * (j - 0.9) * 0.68
+      sweep(
+        tree,
+        bark,
+        [
+          [0, 0, 0],
+          [s * 0.48, 0.63, 0],
+          [s * 1.02, 0.8, 0],
+          [s * 1.32, 1.42, 0],
+        ],
+        [0.23, 0.15, 0.07, 0.008],
+      )
+      sweep(
+        tree,
+        bark,
+        [
+          [s * 0.49, 0.61, 0],
+          [s * 0.57, 1.1, 0],
+          [s * 0.46, 1.44, 0],
+        ],
+        [0.11, 0.055, 0.003],
+      )
+      oval(tree, iceBlue, s * 1.03, 0.64, 0, 0.105, 0.17, 0.105)
+      for (let n = 0; n < 5; n++)
+        oval(
+          tree,
+          finish('scale', 0x70c593),
+          s * (1.13 + n * 0.05),
+          0.98 + n * 0.088,
+          0,
+          0.21,
+          0.057,
+          0.11,
+        ).rotation.z = s * (n % 2 ? 1 : -0.45)
     }
   }
+  ticks.push((t) => {
+    face.rotation.y = 0.22 * Math.sin(t)
+    trunk.rotation.z = 0.042 * Math.sin(t * 1.5)
+  })
+}
+function well(root, ticks, glow) {
+  const bell = joint(root, 0, 1.9)
+  glow(bell, 0x37ffff, 0, 0, -0.25, 3.2)
+  oval(bell, iceBlue, 0, 0, 0, 0.71, 0.59, 0.67)
+  band(bell, -0.15, 0.74, 0.71, coolEye)
+  for (let j = 0; j < 16; j++) {
+    const strand = joint(bell, 0, -0.13)
+    strand.rotation.y = (j * Math.PI) / 8
+    const tentacle = joint(strand, 0.58)
+    sweep(
+      tentacle,
+      j % 2 ? iceBlue : coolEye,
+      [
+        [0, 0, 0],
+        [0.15, -0.48, 0.12],
+        [-0.04, -0.96, 0],
+        [0.27, -1.42 - (j % 3) * 0.08, -0.2],
+      ],
+      [0.073, 0.043, 0.028, 0.002],
+    )
+    oval(strand, iceBlue, 0.61, 0, 0, 0.16, 0.17, 0.17)
+    ticks.push((t) => (tentacle.rotation.z = 0.24 * Math.sin(t * 2 + j * 0.65)))
+  }
+  for (const s of [-1, 1]) {
+    oval(bell, black, s * 0.24, 0.08, 0.612, 0.11, 0.133, 0.08)
+    oval(bell, coolEye, s * 0.24, 0.1, 0.68, 0.054)
+    for (let i = 0; i < 5; i++)
+      oval(
+        bell,
+        iceBlue,
+        s * (0.56 + i * 0.082),
+        0.22 + i * 0.045,
+        -i * 0.08,
+        0.07,
+        0.47 - i * 0.036,
+        0.07,
+      ).rotation.z = -s * (0.52 + i * 0.18)
+  }
+  oval(
+    speakingJaw(bell, 'well', ticks, -0.12, 0.48),
+    iceBlue,
+    0,
+    -0.03,
+    0.22,
+    0.14,
+    0.064,
+    0.11,
+  )
+  ticks.push((t) => {
+    bell.position.y = 1.94 + 0.14 * Math.sin(t * 2)
+    bell.scale.y = 1 + 0.074 * Math.cos(t * 2)
+    bell.rotation.y = 0.22 * Math.sin(t)
+  })
+}
+function wyrm(root, ticks, glow) {
+  const scale = finish('scale', 0x75c4ef)
+  const head = joint(root)
+  for (let i = 0; i < 40; i++) {
+    const ring = joint(root),
+      r = 0.42 * (1 - i / 46)
+    oval(ring, scale, 0, 0, 0, r, r, r * 1.13)
+    oval(ring, iceBlue, 0, r, 0, r * 0.22, r * 0.81, r * 0.4).rotation.x = -0.55
+    ticks.push((t) => {
+      const a = i * 0.208 + 0.12 * Math.sin(t + i * 0.14),
+        d = 1.3 + i * 0.019
+      ring.position.set(
+        d * Math.sin(a),
+        Math.max(r, 2.33 - i * 0.144) + 0.1 * Math.sin(t + i * 0.19),
+        d * Math.cos(a) - 0.8,
+      )
+      ring.rotation.y = Math.PI / 2 + a
+      if (!i) head.position.copy(ring.position)
+    })
+  }
+  oval(head, iceBlue, 0, 0, 0, 0.52, 0.42, 0.59)
+  oval(head, scale, 0, -0.09, 0.49, 0.37, 0.21, 0.56)
+  oval(
+    speakingJaw(head, 'wyrm', ticks, -0.22, 0.12),
+    iceBlue,
+    0,
+    -0.09,
+    0.41,
+    0.32,
+    0.097,
+    0.49,
+  )
+  for (const s of [-1, 1]) {
+    oval(head, black, s * 0.324, 0.047, 0.442, 0.14, 0.084, 0.07)
+    oval(head, coolEye, s * 0.324, 0.047, 0.482, 0.106, 0.046, 0.05)
+    for (let j = 0; j < 6; j++)
+      sweep(
+        head,
+        iceBlue,
+        [
+          [s * 0.34, 0, 0],
+          [s * 0.61, 0.38 - j * 0.119, -0.29],
+          [s * (0.74 + j * 0.064), 0.97 - j * 0.25, -0.79],
+        ],
+        [0.13, 0.11, 0.002],
+      )
+    const fin = joint(head, s * 0.3, -0.28, -0.39)
+    for (let j = 0; j < 13; j++) {
+      oval(
+        fin,
+        j % 3 ? scale : iceBlue,
+        s * (0.58 + j * 0.062),
+        0.5 - j * 0.102,
+        -0.54,
+        0.195,
+        1.15 - j * 0.027,
+        0.097,
+      ).rotation.z = -s * (0.64 + j * 0.097)
+    }
+    ticks.push((t) => (fin.rotation.z = s * 0.21 * Math.sin(t * 1.7)))
+  }
+  glow(head, 0x51ffff, 0, 0, -0.4, 2)
+  ticks.push((t) => (head.rotation.y = 0.24 * Math.sin(t * 1.6)))
+}
+
+export function creature(root, kind, ice, ticks, glow) {
+  const role = roleFor(kind, ice)
+  root.name = role
+  const rig = { spirit: forge, keeper, giant: orchard, well, wyrm }[role]
+  if (rig) return rig(root, ticks, glow)
+  const giant = kind === 'troll',
+    eye = hotEye
+  if (kind === 'dragon')
+    return dragon(root, false, ticks, finish('scale', 0x935e4c), eye, glow)
+  const skin = giant ? finish('scale', 0x93b38a, 0.018) : finish('', 0xba805e)
+  const cloak = finish('cloth', 0xffaa74)
+  const hair = finish('', giant ? 0x342627 : 0xddd3c0)
+  const chest = joint(root, 0, 1.05, 0)
   root.scale.setScalar(giant ? 1.61 : 1.16)
   if (giant) {
     oval(chest, skin, 0, 0.05, 0, 0.6, 0.6, 0.41)
@@ -630,9 +993,7 @@ export function creature(root, kind, ice, ticks, glow) {
     })
   }
   ticks.push((t) => {
-    chest.position.y =
-      1.05 +
-      (ghost ? 0.31 + 0.14 * Math.sin(t * 1.5) : 0.017 * Math.sin(t * 2.31))
+    chest.position.y = 1.05 + 0.017 * Math.sin(t * 2.31)
     chest.rotation.y = 0.118 * Math.sin(t * 1.12)
     head.rotation.y = 0.19 * Math.cos(t * 0.96) - chest.rotation.y
     head.rotation.x = 0.063 * Math.cos(t * 2.2)

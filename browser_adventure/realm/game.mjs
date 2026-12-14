@@ -1,7 +1,25 @@
-import { say, silence, speaking, lines, greetings } from './dialogue.mjs'
+import { warmVoices } from './cast.mjs'
+import { topics, advice } from './advice.mjs'
+import { remember, conversation } from './memories.mjs'
+import {
+  roleFor,
+  refusals,
+  say,
+  silence,
+  speaking,
+  lines,
+  greetings,
+} from './dialogue.mjs'
 import { build } from './world.mjs'
 import { options, winter } from './quests.mjs'
-import { mirror, loadAI, interpret, listen, stopListening } from './voice.mjs'
+import {
+  mirror,
+  loadAI,
+  respond,
+  interpret,
+  listen,
+  stopListening,
+} from './voice.mjs'
 const $ = (id) => document.getElementById(id)
 const cave = (await (await fetch('./default_cave.json')).json()).locations
 const menu = $('quest'),
@@ -31,28 +49,124 @@ $('read').onclick = () => {
   if (narrate && lastLine) say(lastLine.spoken, lastLine.role)
   else silence()
 }
-function converse() {
+function resident() {
   let kind = actions.find((a) =>
     ['hermit', 'troll', 'dragon', 'spirit'].includes(a.kind),
   )?.kind
   if (i === 0) kind = 'hermit'
   if (map === cave && i === 4 && bag.includes('fire')) kind = 'spirit'
   if (!kind) return false
-  const name =
-    map === winter
-      ? { hermit: 'keeper', troll: 'giant', dragon: 'wyrm', spirit: 'well' }[
-          kind
-        ]
-      : kind
-  story(name.toUpperCase() + '  ·  ' + greetings[name], kind, greetings[name])
+  return roleFor(kind, map === winter)
+}
+function converse() {
+  const role = resident()
+  if (!role) return false
+  speakAs(role, greetings[role])
   return true
+}
+function speakAs(role, text) {
+  story(role.toUpperCase() + '  ·  ' + text, role, text)
+}
+let memories = {},
+  hintLevel = 0
+function save() {
+  localStorage.setItem(saveKey(), JSON.stringify({ i, bag, memories }))
+}
+function hint(text = 'hint') {
+  const role = resident()
+  if (role) {
+    const choices = topics(role, bag)
+    const topic =
+      choices.find((k) => text.toLowerCase().includes(k)) || choices[0]
+    return speakAs(role, advice[role][topic][Math.min(1, hintLevel++)])
+  }
+  // Find the closest reachable unfinished objective without crossing a locked gate.
+  const queue = [[i, null]],
+    seen = new Set()
+  while (queue.length) {
+    const [room, first] = queue.shift()
+    if (seen.has(room)) continue
+    seen.add(room)
+    if (!room && bag.includes('Starfire Gem'))
+      return story('Carry the gem home via ' + map[first].name + '.')
+    const available = options(map, room, bag).filter((a) => !a.blocked)
+    const goal = available.find((a) => a.item && a.item !== 'journal')
+    if (goal)
+      return story(
+        first === null
+          ? goal.label + '.'
+          : 'Head toward ' + map[first].name + ' to find a way forward.',
+      )
+    for (const a of available)
+      if (a.to !== undefined) queue.push([a.to, first ?? a.to])
+  }
+  story(map[i].description)
+}
+async function chat(text, asking = false) {
+  const role = resident()
+  if (!role) return hint(text)
+  if (!ready) return asking ? hint(text) : converse()
+  const memory = (memories[role] ??= {})
+  const snapshot = revision
+  busy = true
+  silence()
+  $('story').textContent = role.toUpperCase() + '  ·  …'
+  try {
+    const explicit =
+      asking &&
+      (hintLevel++ > 0 ||
+        /exactly|spell it out|solution|more detail/i.test(text))
+    const messages = conversation(
+      role,
+      memory,
+      text,
+      map[i],
+      bag,
+      explicit,
+      asking,
+    )
+    let answer = await respond(
+      messages,
+      memory.turns?.slice(-4).map((t) => t.reply) ?? [],
+    )
+    if ((asking || explicit) && memory.topic) {
+      const fact = advice[role][memory.topic][explicit ? 1 : 0]
+      const reaction = answer.match(/^[^.!?]+[.!?]/)?.[0]
+      answer =
+        reaction &&
+        reaction.length < 52 &&
+        !/\b(take|go|follow|give|bring|use|find|wave|ask|turn|open|need|must|should|try|carry|head|sing|light|watch|cross|climb|drop|jump|swing)\b/i.test(
+          reaction,
+        )
+          ? reaction + ' ' + fact
+          : fact
+    }
+    if (memory.name)
+      answer = answer.replace(
+        new RegExp('^My name is ' + memory.name + '\\b', 'i'),
+        'Your name is ' + memory.name,
+      )
+    if (snapshot !== revision) return
+    remember(memory, text, answer)
+    save()
+    speakAs(role, answer)
+  } catch (e) {
+    if (snapshot === revision) {
+      report(e.message)
+      if (asking) hint(text)
+      else converse()
+    }
+  } finally {
+    busy = false
+  }
 }
 const video = document.querySelector('video')
 function skip() {
   if ($('cinema').hidden) return
   video.pause()
   $('cinema').hidden = true
-  converse()
+  if (resident() && ready && !busy) chat('Who are you and why are you here?')
+  else converse()
 }
 video.onended = $('skip').onclick = skip
 video.onerror = () => {
@@ -78,14 +192,16 @@ const saveKey = () => 'deep-roads-1-' + menu.selectedIndex
 function start(reset = false) {
   map = menu.selectedIndex ? winter : cave
   const saved = reset ? null : JSON.parse(localStorage.getItem(saveKey()))
+  memories = saved?.memories ?? {}
   i = saved?.i ?? 0
   bag = saved?.bag ?? []
   localStorage.setItem('deep-quest', menu.selectedIndex)
   draw(true)
 }
 function draw(enter, message, line) {
+  silence()
   revision++
-  localStorage.setItem(saveKey(), JSON.stringify({ i, bag }))
+  hintLevel = 0
   const won = bag.includes('dawn') || (!i && bag.includes('Starfire Gem'))
   $('end').hidden = !won
   $('end').querySelector('h2').textContent =
@@ -95,6 +211,14 @@ function draw(enter, message, line) {
     bag.join(' · ') ||
     (map === winter ? 'Restore the winter bell' : 'Bring the Starfire Gem home')
   actions = won ? [] : options(map, i, bag)
+  const present = resident()
+  if (present) {
+    const memory = (memories[present] ??= {})
+    if (enter) memory.encounters = (memory.encounters || 0) + 1
+    if (message)
+      memory.witnessed = [...(memory.witnessed || []), message].slice(-4)
+  }
+  save()
   const friendly =
     (!i && bag.includes(map === winter ? 'lullaby' : 'torch')) ||
     (i === 4 && map === cave && bag.includes('fire'))
@@ -114,8 +238,24 @@ function draw(enter, message, line) {
         : map === winter
           ? 'Talk to keeper'
           : 'Ask hermit'
-    talk.onclick = converse
+    talk.onclick = () => {
+      if (!busy) chat('Hello again. What is on your mind?')
+    }
     $('actions').prepend(talk)
+  }
+  if (!won) {
+    const help = document.createElement('button')
+    help.textContent = 'Hint'
+    help.onclick = () => {
+      if (!busy)
+        chat(
+          hintLevel
+            ? 'Please explain the next step clearly.'
+            : 'Give me a small hint about what to do next.',
+          true,
+        )
+    }
+    $('actions').append(help)
   }
   if (line)
     story(
@@ -129,18 +269,11 @@ function draw(enter, message, line) {
 function run(a) {
   if (!$('cinema').hidden || !actions.includes(a)) return
   if (a.blocked) {
-    const reply = {
-      dragon:
-        map === winter
-          ? 'The note you lack lies beneath the ice. Find the well.'
-          : 'You carry no enchanted blade. The forge will answer your flint.',
-      troll:
-        map === winter
-          ? 'Bring me the keeper’s lullaby.'
-          : 'No fire? Then you shall not cross. Ask the hermit if you dare.',
-      spirit: 'Bring me a silver pear from the orchard.',
-    }[a.kind]
-    if (reply) return story('“' + reply + '”', a.kind, reply)
+    revision++
+    const role = roleFor(a.kind, map === winter)
+    const reply = refusals[role]
+    if (reply && ready && !busy) return chat('What am I missing?', true)
+    if (reply) return story('“' + reply + '”', role, reply)
     return story(a.blocked)
   }
   if (a.to !== undefined) {
@@ -153,6 +286,7 @@ function run(a) {
   }
 }
 async function send(text) {
+  const original = text.trim()
   text = text
     .toLowerCase()
     .trim()
@@ -164,16 +298,33 @@ async function send(text) {
       'Finishing the previous command. Your next command is in the text field.',
     )
   }
+  if (/^(what (do i have|am i carrying)|what.?s in my (bag|pack))/.test(text))
+    return story(
+      bag.length ? 'Carrying · ' + bag.join(', ') : 'Your pack is empty.',
+    )
+  const asking =
+    (hintLevel > 0 &&
+      /^(tell me more|another|more|be specific|what do you mean|say that again)$/.test(
+        text,
+      )) ||
+    /\b(hint|hints|clue|help|stuck|advice|what next|what now|solution|spell it out|explain exactly what to do|how do i|how can i|where can i|where do i|what should|where should|tell me more about the puzzle)\b/.test(
+      text,
+    )
+  const question =
+    /^(what|why|who|where|when|how|whose|which|do you|did you|have you|are you|is there|tell me|remember|my |i am|i'm|call me|hello|hi\b|hey\b|greetings|ask .+ about|thank|please tell|can you tell|could you tell)/.test(
+      text,
+    )
+  if (
+    asking ||
+    (question && resident()) ||
+    (resident() &&
+      /^(?:talk to|speak to|chat with|ask about|do you remember)/.test(text) &&
+      !actions.some((a) => a.label.toLowerCase() === text))
+  )
+    return chat(original, asking)
+  if (question) return hint(text)
   if (/\b(don't|do not|never|avoid|not)\b/.test(text))
     return story('No action taken.')
-  if (
-    /^(hello|hi\b|greetings|who are you|what do you want|ask hermit|speak to|talk to)/.test(
-      text,
-    ) &&
-    !actions.some((a) => a.kind === 'hermit' && /talk|speak/.test(text)) &&
-    converse()
-  )
-    return
   const look = () => story(map[i].description)
   const inventory = () =>
     story(bag.length ? 'Carrying · ' + bag.join(', ') : 'Your pack is empty.')
@@ -208,21 +359,47 @@ async function send(text) {
           ? 'Ask old hermit for advice or a light (torch)'
           : a.label.replace('→ ', 'Go to '),
       )
-      const index = await interpret(text, [
-        ...labels,
-        'Look around',
-        'Inventory',
-      ])
+      const index = await interpret(
+        text,
+        [
+          ...labels,
+          'Look around',
+          'Inventory',
+          ...(resident()
+            ? [
+                'Speak with the character, share information, ask a question or continue conversation',
+              ]
+            : []),
+          'Ask for a hint',
+        ],
+        JSON.stringify({
+          room: map[i].name,
+          inventory: bag,
+          character: resident(),
+          previous: lastLine?.spoken,
+          player: memories[resident()]?.turns?.at(-1)?.player,
+        }),
+      )
       if (snapshot !== revision) return
       if (index === actions.length) return look()
       if (index === actions.length + 1) return inventory()
       if (actions[index]) return run(actions[index])
+      if (index === labels.length + 2 + (resident() ? 1 : 0)) {
+        busy = false
+        return await chat(original, true)
+      }
+      if (resident()) {
+        busy = false
+        return await chat(original)
+      }
+      return story('Try asking for a hint, or name the object you want to use.')
     } catch (e) {
       report(e.message)
     } finally {
       busy = false
     }
   }
+  if (resident() && /^(talk|speak|ask)/.test(text)) return converse()
   const matches = actions.filter((a) => a.test.test(text))
   if (matches.length === 1) return run(matches[0])
   story('Which action do you mean? Choose one above or try different words.')
@@ -266,6 +443,11 @@ ai.onclick = async () => {
         report(text.split('. It can')[0])
     })
     ready = true
+    localStorage.setItem('deep-ai', '1')
+    if (narrate)
+      warmVoices().catch((e) =>
+        report('Character voice download failed. ' + e.message),
+      )
     ai.textContent = 'LFM3 · Ready'
     ai.classList.add('active')
     if (!mic.classList.contains('active'))
@@ -292,8 +474,13 @@ document.addEventListener('click', (e) => {
   if (e.target.matches('button')) e.target.blur()
 })
 start()
-for (const panel of document.querySelectorAll('header, footer')) panel.inert = false
-if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+for (const panel of document.querySelectorAll('header, footer'))
+  panel.inert = false
+if (localStorage.getItem('deep-ai') === '1') ai.click()
+else if (
+  location.hostname === '127.0.0.1' ||
+  location.hostname === 'localhost'
+) {
   const marker = mirror + '/resolve/main/ready'
   if ((await fetch(marker)).ok && !ai.disabled) ai.click()
 }

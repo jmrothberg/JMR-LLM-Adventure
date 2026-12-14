@@ -46,7 +46,7 @@ self.onmessage = async (ev) => {
     const myToken = ++genToken;
     try {
       if (!tts) throw new Error("Kokoro not loaded");
-      const raw = await tts.generate(msg.text, { voice: msg.voice || TTS_DEFAULT_VOICE });
+      const raw = await tts.generate(msg.text, { speed: msg.speed || 1, voice: msg.voice || TTS_DEFAULT_VOICE });
       if (myToken !== genToken) {
         self.postMessage({ type: "result", id, ok: false, cancelled: true });
         return;
