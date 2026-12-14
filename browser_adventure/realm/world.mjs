@@ -447,11 +447,13 @@ addEventListener('keydown', (e) => {
     !document.getElementById('cinema').hidden
   )
     return
+  if (e.code.startsWith('Arrow')) e.preventDefault()
   keys.add(e.code)
   if (e.code === 'KeyE' && !e.repeat && focus) activate(focus)
 })
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => keys.clear())
+addEventListener('focusin', () => keys.clear())
 canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId)
 canvas.onpointermove = (e) => {
   if (!canvas.hasPointerCapture(e.pointerId)) return
@@ -469,12 +471,16 @@ renderer.setAnimationLoop((ms) => {
   clock = t
   if (!document.getElementById('cinema').hidden) return
   for (const fn of ticks) fn(t)
-  const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
-  cam.rotation.y += axis('ArrowLeft', 'ArrowRight') * dt * 2
+  const strafe = keys.has('ShiftLeft') || keys.has('ShiftRight')
+  const left = keys.has('ArrowLeft')
+  const right = keys.has('ArrowRight')
+  if (!strafe) cam.rotation.y += (Number(left) - Number(right)) * dt * 2
   const delta = new T.Vector3(
-    axis('KeyD', 'KeyA'),
+    Number(keys.has('KeyD') || (strafe && right)) -
+      Number(keys.has('KeyA') || (strafe && left)),
     0,
-    axis('KeyS', 'KeyW'),
+    Number(keys.has('KeyS') || keys.has('ArrowDown')) -
+      Number(keys.has('KeyW') || keys.has('ArrowUp')),
   ).normalize()
   delta
     .applyAxisAngle(new T.Vector3(0, 1, 0), cam.rotation.y)

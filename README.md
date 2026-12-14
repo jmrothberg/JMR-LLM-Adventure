@@ -15,7 +15,7 @@ Explore two first-person fantasy adventures in a WebGL 2 browser. No install or 
 
 | Action | Control |
 | --- | --- |
-| Move and turn | WASD to move. Drag or use the left and right arrow keys to turn. |
+| Move and turn | W/S or ↑/↓ move forward and back. A/D or Shift + ←/→ strafe. Turn with ←/→ or drag to look. |
 | Interact | Face a nearby object and press E, or choose an action on screen. |
 | Type | Press Enter, type a command, then press Enter again. |
 | Speak | Click **Speak** or press V and allow microphone access. Pause to send each command automatically. Press V again to stop. |
