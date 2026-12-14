@@ -83,6 +83,7 @@
       cursor: pointer;
       text-decoration: none;
     }
+    [inert] nav, [inert] form, [inert] #status { opacity: .5; }
     button:hover,
     a:hover,
     button.active {
@@ -204,7 +205,7 @@
       padding: 7px 14px;
     }
   </style>
-  <header>
+  <header inert>
     <section>
       <small>JMR Adventure &nbsp; / &nbsp; The Deep Roads</small>
       <h1 id="room"></h1>
@@ -223,7 +224,7 @@
     ◇
     <div id="target"></div>
   </div>
-  <footer>
+  <footer inert>
     <div id="actions"></div>
     <p aria-live="polite" id="story">Entering the caves…</p>
     <form>

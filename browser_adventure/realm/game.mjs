@@ -290,6 +290,7 @@ document.addEventListener('click', (e) => {
   if (e.target.matches('button')) e.target.blur()
 })
 start()
+for (const panel of document.querySelectorAll('header, footer')) panel.inert = false
 if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
   const marker = mirror + '/resolve/main/ready'
   if ((await fetch(marker)).ok && !ai.disabled) ai.click()
