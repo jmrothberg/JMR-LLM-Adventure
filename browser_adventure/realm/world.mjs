@@ -15,9 +15,15 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(68, 1, 0.04, 48)
 cam.rotation.order = 'YXZ'
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+  renderer.setPixelRatio(
+    Math.min(
+      devicePixelRatio,
+      matchMedia('(pointer:coarse)').matches ? 1.15 : 1.5,
+    ),
+  )
   renderer.setSize(innerWidth, innerHeight)
   cam.aspect = innerWidth / innerHeight
+  cam.fov = cam.aspect < 0.8 ? 83 : 68
   cam.updateProjectionMatrix()
 }
 resize()
@@ -403,9 +409,13 @@ export function build(i, ice, bag, actions, run, enter) {
     (i === 0 && !ice && bag.includes('torch')) ||
     (ice && !i && bag.includes('lullaby'))
   )
-    objects.unshift({ kind: 'hermit' })
+    objects.unshift({
+      kind: 'hermit',
+      label: ice ? 'Talk to keeper' : 'Ask hermit',
+      talk: true,
+    })
   if (!ice && i === 4 && bag.includes('fire'))
-    objects.unshift({ kind: 'spirit' })
+    objects.unshift({ kind: 'spirit', label: 'Talk to spirit', talk: true })
   objects.forEach((a, j) => {
     const p = group(
       scene,
@@ -417,6 +427,13 @@ export function build(i, ice, bag, actions, run, enter) {
     shade.material = shadow
     const first = ticks.length
     prop(p, a.kind, c, ice)
+    // Give small props a solid tap area, including the opening in the rope coil.
+    if (!['hermit', 'troll', 'dragon', 'spirit'].includes(a.kind)) {
+      const hit = new T.Mesh(box, hitMaterial)
+      hit.position.y = 1.36
+      hit.scale.set(1.04, 1.25, 0.7)
+      p.add(hit)
+    }
     targets.push({ p, a: a.label ? a : null, animation: ticks.slice(first) })
   })
   for (let j = 0; j < 75; j++) {
@@ -454,17 +471,87 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => keys.clear())
 addEventListener('focusin', () => keys.clear())
-canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId)
+
+for (const button of document.querySelectorAll('#pad button')) {
+  const key = button.dataset.key
+  button.onpointerdown = (e) => {
+    e.preventDefault()
+    button.setPointerCapture(e.pointerId)
+    keys.add(key)
+  }
+  button.onlostpointercapture =
+    button.onpointerup =
+    button.onpointercancel =
+      () => keys.delete(key)
+}
+const hitMaterial = new T.MeshBasicMaterial({ visible: false })
+const ray = new T.Raycaster()
+function pick(e) {
+  const r = canvas.getBoundingClientRect()
+  ray.setFromCamera(
+    {
+      x: (2 * (e.clientX - r.left)) / r.width - 1,
+      y: 1 - (2 * (e.clientY - r.top)) / r.height,
+    },
+    cam,
+  )
+  const roots = new Map(targets.map(({ p, a }) => [p, a]))
+  for (const hit of ray.intersectObjects([...roots.keys()], true)) {
+    if (!hit.object.isMesh || hit.object.material === shadow) continue
+    let node = hit.object
+    while (node && !roots.has(node)) node = node.parent
+    if (node) return roots.get(node)
+  }
+}
+let lastX, lastY, press
+canvas.onpointercancel = () => {
+  press = null
+}
+canvas.onpointerup = (e) => {
+  const tap = press
+  press = null
+  if (
+    !tap ||
+    tap.id !== e.pointerId ||
+    Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 9
+  )
+    return
+  const action = pick(e)
+  if (action && tap.targets === targets) activate(action)
+}
+
+canvas.onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0) return
+  press = { x: e.clientX, y: e.clientY, id: e.pointerId, targets }
+  lastX = e.clientX
+  lastY = e.clientY
+  canvas.setPointerCapture(e.pointerId)
+}
 canvas.onpointermove = (e) => {
-  if (!canvas.hasPointerCapture(e.pointerId)) return
-  cam.rotation.y -= e.movementX * 0.005
+  if (!canvas.hasPointerCapture(e.pointerId)) {
+    if (e.pointerType === 'mouse') {
+      const hit = pick(e)
+      canvas.style.cursor = hit ? 'pointer' : 'grab'
+      canvas.title = hit?.label ?? ''
+    }
+    return
+  }
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9)
+    press = null
+  cam.rotation.y -= (e.clientX - lastX) * 0.005
   cam.rotation.x = T.MathUtils.clamp(
-    cam.rotation.x - e.movementY * 0.004,
+    cam.rotation.x - (e.clientY - lastY) * 0.004,
     -1.1,
     1.1,
   )
+  lastX = e.clientX
+  lastY = e.clientY
 }
 const label = document.querySelector('#target')
+label.onclick = () => {
+  if (focus) activate(focus)
+}
+const touch = matchMedia('(pointer:coarse)').matches
 renderer.setAnimationLoop((ms) => {
   const t = ms * 0.001,
     dt = Math.min(0.05, t - clock)
@@ -527,9 +614,9 @@ renderer.setAnimationLoop((ms) => {
     )
   )
     activate(focus)
-  label.textContent = focus ? 'E · ' + focus.label : ''
+  label.textContent = focus ? (touch ? 'Tap · ' : 'E · ') + focus.label : ''
   const intro = Math.max(0, 1 - (t - cut) / 1.6)
-  cam.fov = 68 + intro * intro * 20
+  cam.fov = (cam.aspect < 0.8 ? 83 : 68) + intro * intro * 20
   cam.updateProjectionMatrix()
   renderer.render(scene, cam)
 })

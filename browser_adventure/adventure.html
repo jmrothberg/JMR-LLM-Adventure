@@ -2,7 +2,7 @@
 <html lang="en">
   <meta charset="utf-8" />
   <link rel="icon" href="../apple-touch-icon.png" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>JMR’s LLM Adventure — The Deep Roads</title>
   <meta name="description" content="Play two first-person 3D fantasy quests in your browser. Explore by keyboard, type a command, or speak to the creatures.">
   <link rel="canonical" href="https://jmrothberg.github.io/JMR-LLM-Adventure/">
@@ -205,6 +205,7 @@
       padding: 7px 14px;
     }
   </style>
+  <link rel="stylesheet" href="realm/mobile.css" />
   <header inert>
     <section>
       <small>JMR Adventure &nbsp; / &nbsp; The Deep Roads</small>
@@ -215,8 +216,8 @@
       <select id="quest" aria-label="Adventure">
         <option>Starfire Gem</option>
         <option>The Winter Bell</option></select
-      ><button id="ai">Enable local AI</button
-      ><button id="read">Voice on</button><button id="reset">Restart</button
+      ><button id="ai" aria-live="polite">Loading AI…</button
+      ><button id="read">Voice on</button><button id="share">Share</button><button id="reset">Restart</button
       ><a href="classic.html">Classic</a>
     </nav>
   </header>
@@ -225,6 +226,12 @@
     <div id="target"></div>
   </div>
   <footer inert>
+    <div id="pad" aria-label="Movement">
+      <button data-key="KeyW" aria-label="Forward">↑</button>
+      <button data-key="KeyA" aria-label="Step left">←</button>
+      <button data-key="KeyS" aria-label="Back">↓</button>
+      <button data-key="KeyD" aria-label="Step right">→</button>
+    </div>
     <div id="actions"></div>
     <p aria-live="polite" id="story">Entering the caves…</p>
     <form>
@@ -244,7 +251,7 @@
       </button>
     </form>
     <div id="status">
-      WASD or ↑ ↓ move · ← → turn · Shift + ← → strafe · Drag to look · E interact · Enter type · V speak
+      WASD or ↑ ↓ move · ← → turn · Shift + ← → strafe · Drag to look · Click or E to interact · Enter type · V speak
     </div>
   </footer>
   <section id="end" hidden>

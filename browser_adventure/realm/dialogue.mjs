@@ -59,6 +59,13 @@ export const clips = new Map([
   ...Object.entries(refusals).map(([role, text]) => [text, role + '-blocked']),
   ...Object.values(lines).map(([role, text]) => [text, role + '-reward']),
 ])
+// Resume on a user gesture so replies arriving after inference can play.
+let output
+export function enableAudio() {
+  if (!window.AudioContext) return
+  output ??= new AudioContext()
+  if (output.state !== 'running') output.resume().catch(() => {})
+}
 let current = null,
   until = 0,
   narrator
@@ -68,7 +75,8 @@ export function silence() {
   const previous = current
   current = null
   if (previous?.url) URL.revokeObjectURL(previous.url)
-  if (previous?.audio) previous.audio.pause()
+  if (previous?.source) previous.source.stop()
+  else if (previous?.audio) previous.audio.pause()
   else if (previous) window.speechSynthesis?.cancel()
   until = performance.now() + 300
 }
@@ -86,6 +94,23 @@ export function say(text, role = 'narrator') {
 
     current = entry
     function play(url, pitch = 1) {
+      if (output?.state === 'running') {
+        fetch(url)
+          .then((r) => r.arrayBuffer())
+          .then((buf) => output.decodeAudioData(buf))
+          .then((buffer) => {
+            if (current !== entry) return
+            const source = output.createBufferSource()
+            source.buffer = buffer
+            source.playbackRate.value = pitch
+            source.connect(output.destination)
+            entry.source = source
+            source.onended = finish
+            source.start()
+          })
+          .catch(finish)
+        return
+      }
       const audio = new Audio(url)
       entry.audio = audio
       audio.preservesPitch = false

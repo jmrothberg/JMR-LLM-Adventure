@@ -3,6 +3,7 @@ import { topics, advice } from './advice.mjs'
 import { remember, conversation } from './memories.mjs'
 import {
   roleFor,
+  enableAudio,
   refusals,
   say,
   silence,
@@ -12,14 +13,7 @@ import {
 } from './dialogue.mjs'
 import { build } from './world.mjs'
 import { options, winter } from './quests.mjs'
-import {
-  mirror,
-  loadAI,
-  respond,
-  interpret,
-  listen,
-  stopListening,
-} from './voice.mjs'
+import { loadAI, respond, interpret, listen, stopListening } from './voice.mjs'
 const $ = (id) => document.getElementById(id)
 const cave = (await (await fetch('./default_cave.json')).json()).locations
 const menu = $('quest'),
@@ -35,15 +29,25 @@ let map,
   revision = 0
 const report = (s) => ($('status').textContent = s)
 let narrate = true
+for (const event of ['click', 'keydown', 'touchend'])
+  addEventListener(
+    event,
+    () => {
+      if (narrate) enableAudio()
+    },
+    { capture: true, passive: true },
+  )
 let lastLine
 function story(s, role = 'narrator', spoken = s) {
   lastLine = { spoken, role }
   $('story').textContent = s
-  if (narrate && navigator.userActivation.hasBeenActive) say(spoken, role)
+  if (narrate && (navigator.userActivation?.hasBeenActive ?? true))
+    say(spoken, role)
 }
 $('read').classList.add('active')
 $('read').onclick = () => {
   narrate = !narrate
+  if (narrate) enableAudio()
   $('read').classList.toggle('active', narrate)
   $('read').textContent = narrate ? 'Voice on' : 'Voice off'
   if (narrate && lastLine) say(lastLine.spoken, lastLine.role)
@@ -267,7 +271,12 @@ function draw(enter, message, line) {
   build(i, map === winter, bag, actions, run, enter)
 }
 function run(a) {
-  if (!$('cinema').hidden || !actions.includes(a)) return
+  if (!$('cinema').hidden || !actions.length) return
+  if (a.talk) {
+    if (!busy) chat('Hello again. What is on your mind?')
+    return
+  }
+  if (!actions.includes(a)) return
   if (a.blocked) {
     revision++
     const role = roleFor(a.kind, map === winter)
@@ -436,14 +445,19 @@ addEventListener('pagehide', () => {
 })
 ai.onclick = async () => {
   ai.disabled = true
-  ai.textContent = 'Loading LFM3…'
+  ai.textContent = 'Loading AI…'
+  ai.title = 'Local LFM3 · about 1.8 GiB on first load'
+  ai.setAttribute('aria-busy', 'true')
   try {
-    await loadAI((text) => {
-      if (!mic.disabled && mic.textContent === '◉ Speak')
-        report(text.split('. It can')[0])
+    if (!navigator.gpu) throw Error('WebGPU unavailable')
+    await loadAI(({ progress, text }) => {
+      const percent = Math.max(0, Math.min(99, Math.round(progress * 100) || 0))
+      ai.textContent = percent ? 'AI · ' + percent + '%' : 'Loading AI…'
+      ai.title = text
+      ai.style.setProperty('--loaded', percent + '%')
     })
     ready = true
-    localStorage.setItem('deep-ai', '1')
+    ai.title = 'Local language model ready'
     if (narrate)
       warmVoices().catch((e) =>
         report('Character voice download failed. ' + e.message),
@@ -451,11 +465,19 @@ ai.onclick = async () => {
     ai.textContent = 'LFM3 · Ready'
     ai.classList.add('active')
     if (!mic.classList.contains('active'))
-      report('Local language model ready · V speak · Enter type')
+      report(
+        touch ? touchHelp : 'Local language model ready · V speak · Enter type',
+      )
   } catch (e) {
-    report('AI unavailable · ' + e.message)
+    ai.title = e.message
+    if (!mic.classList.contains('active'))
+      report(
+        'AI unavailable · Play with recorded dialogue, hints and commands.',
+      )
     ai.disabled = false
     ai.textContent = 'Retry AI'
+  } finally {
+    ai.setAttribute('aria-busy', 'false')
   }
 }
 addEventListener('keydown', (e) => {
@@ -476,11 +498,34 @@ document.addEventListener('click', (e) => {
 start()
 for (const panel of document.querySelectorAll('header, footer'))
   panel.inert = false
-if (localStorage.getItem('deep-ai') === '1') ai.click()
-else if (
-  location.hostname === '127.0.0.1' ||
-  location.hostname === 'localhost'
-) {
-  const marker = mirror + '/resolve/main/ready'
-  if ((await fetch(marker)).ok && !ai.disabled) ai.click()
+
+const touch = matchMedia('(pointer:coarse), (max-width:750px)').matches
+const touchHelp = 'Drag to look · Hold arrows to move · Tap Speak to talk'
+if (touch) report(touchHelp)
+const viewport = window.visualViewport
+function fitKeyboard() {
+  const inset =
+    viewport && document.activeElement === input
+      ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop)
+      : 0
+  document.body.style.setProperty('--keyboard', inset + 'px')
 }
+viewport?.addEventListener('resize', fitKeyboard)
+viewport?.addEventListener('scroll', fitKeyboard)
+input.addEventListener('blur', fitKeyboard)
+$('share').onclick = async () => {
+  const url = document.querySelector('link[rel=canonical]').href
+  try {
+    if (navigator.share)
+      return await navigator.share({
+        title: document.title,
+        text: 'Explore The Deep Roads and talk to the creatures in two 3D adventures.',
+        url,
+      })
+    await navigator.clipboard.writeText(url)
+    report('Game link copied')
+  } catch (e) {
+    if (e.name !== 'AbortError') prompt('Copy this game link', url)
+  }
+}
+ai.onclick()

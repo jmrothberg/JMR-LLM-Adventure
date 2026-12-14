@@ -20,7 +20,7 @@ export async function loadAI(progress) {
     entry.model = mirror
   engine = await w.CreateMLCEngine(id, {
     appConfig: { model_list: [entry], cacheBackend: 'opfs' },
-    initProgressCallback: (r) => progress(r.text),
+    initProgressCallback: progress,
   })
 }
 export async function interpret(command, labels, context = '') {
@@ -90,7 +90,7 @@ export async function listen(button, report, send, paused, revision) {
     report('Microphone access requires HTTPS or localhost.')
     return
   }
-  const ctx = new AudioContext({ sampleRate: 16000 })
+  const ctx = new AudioContext()
   let stream,
     node,
     processing = false,
@@ -149,7 +149,7 @@ export async function listen(button, report, send, paused, revision) {
     stream.getAudioTracks()[0].onended = session.stop
     node = new AudioWorkletNode(ctx, 'capture')
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
-    report('Listening · Pause briefly to send · V turns mic off')
+    report('Listening · Pause to send · Tap Stop mic to finish')
     node.port.onmessage = async ({ data }) => {
       if (!active() || processing || paused()) {
         reset()

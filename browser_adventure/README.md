@@ -8,7 +8,7 @@ Serve the repository root so Classic can also load `vendor/`.
 python3 -m http.server 8139 --bind 127.0.0.1
 ```
 
-Open [the game](http://127.0.0.1:8139/) in Chrome or Edge. The public build uses bundled Whisper Tiny English and can download LFM3 on demand. These optional commands install local model files under the Git-ignored `browser_adventure/local_models/` directory.
+Open [the game](http://127.0.0.1:8139/) in Chrome or Edge. The public build uses bundled Whisper Tiny English and automatically starts loading LFM3 on compatible devices. These optional commands install local model files under the Git-ignored `browser_adventure/local_models/` directory.
 
 ```sh
 python3 scripts/realm_models.py

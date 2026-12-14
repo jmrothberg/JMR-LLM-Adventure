@@ -16,17 +16,19 @@ Explore two first-person fantasy adventures in a WebGL 2 browser. No install or 
 | Action | Control |
 | --- | --- |
 | Move and turn | W/S or ↑/↓ move forward and back. A/D or Shift + ←/→ strafe. Turn with ←/→ or drag to look. |
-| Interact | Face a nearby object and press E, or choose an action on screen. |
+| Interact | Click or tap an item, creature, or doorway. You can also face it and press E or choose an on-screen action. |
 | Type | Press Enter, type a command, then press Enter again. |
 | Speak | Click **Speak** or press V and allow microphone access. Pause to send each command automatically. Press V again to stop. |
-| Talk and ask for hints | Enable local AI, then type or say “Tell me about your past.” Choose **Hint** twice for a more direct clue. |
+| Talk and ask for hints | Once **LFM3 · Ready** appears, type or say “Tell me about your past.” Choose **Hint** twice for a more direct clue. |
 | Sound and movies | **Voice on** toggles spoken replies. Escape skips a cutscene. |
+
+On iPhone and iPad, hold the arrows to move, drag the scene to look around, and swipe the action row for more choices. Tap **Speak** and allow microphone access. Tap **Share** to send the game link.
 
 ## How it works
 
 The quests, puzzle rules, and endings are authored. Each of the eight characters has a distinct model, voice, and backstory. Three.js renders the rooms and animated creatures. The game uses pre-rendered art and video.
 
-- **Optional language model.** In a WebGPU browser with shader-f16 support, **Enable local AI** loads [LFM3 1.7B](https://huggingface.co/mlc-ai/LFM3-1.7B-q8f16_1-MLC) through WebLLM, about 1.8 GiB on first use. It interprets requests and writes character replies in the browser. Without it, buttons, basic commands, recorded dialogue, and hints work.
+- **Local language model.** In a WebGPU browser with shader-f16 support, the game automatically loads [LFM3 1.7B](https://huggingface.co/mlc-ai/LFM3-1.7B-q8f16_1-MLC) through WebLLM, about 1.8 GiB on first use. It interprets requests and writes character replies in the browser. Without it, buttons, basic commands, recorded dialogue, and hints work.
 - **Voice.** Whisper transcribes English on the device. Listening pauses during spoken replies and cutscenes. One browser voice narrates. Kokoro speaks generated replies on the device after a separate model download. Voice starts enabled. Microphone access requires HTTPS or localhost.
 - **Memory.** Each character remembers conversations separately in the current browser. The game saves up to 100 exchanges per character as text, plus selected personal details and witnessed events. Restarting a quest clears its memories.
 - **Classic** is a separate text adventure with Gemma and Z-Image Turbo. It requires WebGPU and several gigabytes of model downloads.
