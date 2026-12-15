@@ -206,6 +206,19 @@
     }
   </style>
   <link rel="stylesheet" href="realm/mobile.css" />
+  <link rel="stylesheet" href="realm/journal.css" />
+  <button id="thought" aria-label="Enlarge thought and open journal" hidden><img alt=""><span></span></button>
+  <dialog id="journal" aria-label="Illustrated journal">
+    <div class="folio"><small>The Deep Roads · Journal</small><button id="closeJournal">Close</button></div>
+    <div id="page"><img id="plate" alt=""><section>
+      <small id="caption"></small><h2 id="subject"></h2><p id="passage"></p>
+      <button id="enterArt" hidden>Step through painting</button>
+      <button id="relicAction" hidden></button>
+      <button id="paint">Enable local art · 3.9 GB</button>
+      <p id="paintStatus" role="status"></p>
+    </section></div>
+    <div id="pages"></div>
+  </dialog>
   <header inert>
     <section>
       <small>JMR Adventure &nbsp; / &nbsp; The Deep Roads</small>
@@ -217,7 +230,7 @@
         <option>Starfire Gem</option>
         <option>The Winter Bell</option></select
       ><button id="ai" aria-live="polite">Loading AI…</button
-      ><button id="read">Voice on</button><button id="share">Share</button><button id="reset">Restart</button
+      ><button id="read">Voice on</button><button id="book">Journal</button><button id="share">Share</button><button id="reset">Restart</button
       ><a href="classic.html">Classic</a>
     </nav>
   </header>

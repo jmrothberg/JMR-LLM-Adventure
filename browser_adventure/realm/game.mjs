@@ -1,4 +1,14 @@
-import { warmVoices } from './cast.mjs'
+import {
+  entry,
+  open,
+  painting,
+  illustration,
+  browse,
+  hideThought,
+  resetJournal,
+} from './journal.mjs'
+import { legends, route, witness } from './relics.mjs'
+import { cast, warmVoices } from './cast.mjs'
 import { topics, advice } from './advice.mjs'
 import { remember, conversation } from './memories.mjs'
 import {
@@ -11,9 +21,16 @@ import {
   lines,
   greetings,
 } from './dialogue.mjs'
-import { build } from './world.mjs'
+import { build, gallery } from './world.mjs'
 import { options, winter } from './quests.mjs'
-import { loadAI, respond, interpret, listen, stopListening } from './voice.mjs'
+import {
+  invent,
+  loadAI,
+  respond,
+  interpret,
+  listen,
+  stopListening,
+} from './voice.mjs'
 const $ = (id) => document.getElementById(id)
 const cave = (await (await fetch('./default_cave.json')).json()).locations
 const menu = $('quest'),
@@ -69,12 +86,214 @@ function converse() {
   return true
 }
 function speakAs(role, text) {
+  note(role, text)
   story(role.toUpperCase() + '  ·  ' + text, role, text)
 }
 let memories = {},
   hintLevel = 0
+let pages = [],
+  relics = []
+function record(details) {
+  const vista = (
+    map === winter
+      ? ['winter', 'orchard', 'well', 'choir']
+      : ['mouth', 'grove', 'crypt', 'river', 'forge', 'vault']
+  )[i]
+  const page = entry({ room: map[i].name, vista, ...details })
+  save()
+  return page
+}
+function note(role, text) {
+  const identity = cast[role][3].split('.')[0]
+  record({
+    role,
+    title: identity,
+    text,
+    scene: identity + ' remembers: ' + text,
+  })
+}
+function possessions() {
+  return [...bag, ...relics.filter((r) => r.carried).map((r) => r.name)]
+}
+function ground() {
+  return relics.find((r) => !r.carried && r.origin === i)
+}
+function relicButton(item) {
+  if (!item.carried) return item.origin === i ? 'Take ' + item.name : null
+  return 'Use ' + item.name
+}
+function journalAction(role, apply) {
+  if (inGallery) return
+  const item = relics.find((r) => r.role === role)
+  if (!item) return
+  if (!apply) return relicButton(item)
+  if (item.carried) useRelic(item)
+  else collect(item)
+}
+async function createRelic(request) {
+  const role = resident()
+  if (!role) return story('Ask a creature for a keepsake when you meet one.')
+  if (relics.some((r) => r.role === role))
+    return story(
+      'This creature’s keepsake is already recorded in your journal.',
+    )
+  if (!ready)
+    return report(
+      'Keepsakes need the local language model. Try again when LFM3 is ready.',
+    )
+  if (busy) return
+  const snapshot = revision
+  const memory = memories[role]
+  busy = true
+  report('Designing a keepsake with ' + role + '…')
+  try {
+    const exchange = memory.turns?.at(-1)
+    const item = await invent(
+      role,
+      map[i].name,
+      exchange ? exchange.player + ' ' + exchange.reply : cast[role][3],
+      request,
+    )
+    if (snapshot !== revision) return
+    item.origin = i
+    relics.push(item)
+    const text =
+      'The ' +
+      role +
+      ' made ' +
+      item.name +
+      '. ' +
+      item.motif +
+      '. It resonates in ' +
+      map[item.target].name +
+      '.'
+    witness(memories, role, text)
+    draw(false, text)
+    record({
+      role,
+      title: item.name,
+      text,
+      relic: role,
+      kind: 'Keepsake',
+      scene:
+        'Close-up of a single ' +
+        item.name +
+        ', ' +
+        item.motif +
+        ' on dark velvet, centered.',
+    })
+    report('Tap the floating keepsake to take it.')
+  } catch (e) {
+    if (snapshot === revision) report(e.message)
+  } finally {
+    busy = false
+  }
+}
+function collect(item) {
+  if (!relics.includes(item) || item.carried || item.origin !== i) return
+  item.carried = true
+  report('Open Journal to use your keepsake.')
+  const event =
+    'The traveler took ' + item.name + ', made by the ' + item.role + '.'
+  witness(memories, item.role, event)
+  witness(memories, resident(), event)
+  draw(
+    false,
+    'You take ' +
+      item.name +
+      '. Use it in ' +
+      map[item.target].name +
+      ' to reveal its memory.',
+  )
+}
+function useRelic(item) {
+  if (!item.carried) return
+  revision++
+  const who = resident()
+  const event =
+    'The traveler owns and used ' +
+    item.name +
+    ' from the ' +
+    item.role +
+    ' in ' +
+    map[i].name +
+    '.'
+  witness(memories, who, event)
+  witness(memories, item.role, event)
+  if (item.target !== i) {
+    report('Use this keepsake again at its destination.')
+    const path = route(map, i, item.target, bag, options)
+    const text =
+      item.name +
+      ' points toward ' +
+      map[item.target].name +
+      '. ' +
+      (path
+        ? 'Follow the light through ' + map[path[0]].name + '.'
+        : 'The way is still sealed. Ask for a hint.')
+    for (const b of $('actions').children)
+      b.classList.toggle(
+        'guide',
+        !!path && b.textContent === '→ ' + map[path[0]].name,
+      )
+    save()
+    return story(text)
+  }
+  const [, scene, text] = legends[item.role]
+  item.used = true
+  witness(memories, who, 'The keepsake revealed: ' + text)
+  witness(memories, item.role, 'The keepsake revealed: ' + text)
+  record({
+    role: who || undefined,
+    title: item.name + ' · Echo',
+    kind: 'Hidden memory',
+    text,
+    scene,
+  })
+  report('Open the hidden memory in Journal to step through its painting.')
+  story(text)
+  if (!who) browse()
+}
+function keepsakeCommand(text, original) {
+  if (/^(open |read |show (my )?)?(my )?journal$/.test(text)) {
+    browse()
+    return true
+  }
+  if (
+    /^(?:please )?(?:make|create|craft|invent|give|design|conjure|can you make|could you make|ask for|may i have|can i have)\b/.test(
+      text,
+    ) &&
+    /\b(keepsake|artifact|relic|locket|scroll|mirror|seal|souvenir|memento)\b/.test(
+      text,
+    )
+  ) {
+    return createRelic(original)
+  }
+  const match = text.match(
+    /^(take|pick up|grab|get|use|show|activate|hold up) (?:the |my )?(.+)$/,
+  )
+  if (!match) return false
+  const pickup = ['take', 'pick up', 'grab', 'get'].includes(match[1])
+  const name = match[2].split(' to ')[0]
+  const found = relics.filter(
+    (r) =>
+      (pickup ? r === ground() : r.carried) &&
+      [r.name.toLowerCase(), r.form, 'artifact', 'keepsake', 'relic'].includes(
+        name,
+      ),
+  )
+  if (!found.length) return false
+  if (found.length > 1) browse()
+  else if (pickup) collect(found[0])
+  else useRelic(found[0])
+  return true
+}
+
 function save() {
-  localStorage.setItem(saveKey(), JSON.stringify({ i, bag, memories }))
+  localStorage.setItem(
+    saveKey(),
+    JSON.stringify({ i, bag, memories, pages, relics }),
+  )
 }
 function hint(text = 'hint') {
   const role = resident()
@@ -120,6 +339,21 @@ async function chat(text, asking = false) {
       asking &&
       (hintLevel++ > 0 ||
         /exactly|spell it out|solution|more detail/i.test(text))
+    const known = relics.filter((item) =>
+      memory.relics?.some((event) => event.includes(item.name)),
+    )
+    const subject =
+      known.find(
+        (item) =>
+          text.toLowerCase().includes(item.name.toLowerCase()) ||
+          text.toLowerCase().includes(item.form),
+      ) ?? known.at(-1)
+    const recall =
+      subject &&
+      !asking &&
+      /keepsake|artifact|relic|mirror|locket|seal|scroll|memento|who made|what did i use/i.test(
+        text,
+      )
     const messages = conversation(
       role,
       memory,
@@ -129,10 +363,39 @@ async function chat(text, asking = false) {
       explicit,
       asking,
     )
+    if (recall)
+      messages[0].content +=
+        ' Give a brief sensory impression of this object only: ' +
+        subject.motif +
+        '. Its name and provenance will be supplied separately. Do not speculate about makers or owners.'
     let answer = await respond(
       messages,
       memory.turns?.slice(-4).map((t) => t.reply) ?? [],
     )
+    if (recall) {
+      const maker = subject.role === role ? 'I' : 'The ' + subject.role
+      const ownership = subject.carried
+        ? 'You carry it.'
+        : 'It waits in ' + map[subject.origin].name + '.'
+      const history = memory.relics.findLast((event) =>
+        event.includes('used ' + subject.name + ' from'),
+      )
+      const detail = answer.split(/[.!?]/)[0]
+      answer =
+        maker +
+        ' made ' +
+        subject.name +
+        '. ' +
+        (history ? 'You used it in ' + history.split(' in ').at(-1) : ownership)
+      if (
+        detail &&
+        detail.length < 85 &&
+        !/made|gave|crafted|gift|belong|called|mine|yours|named|creator|used|maker|you|\bI\b|\bmy\b| ,/i.test(
+          detail,
+        )
+      )
+        answer += ' ' + detail + '.'
+    }
     if ((asking || explicit) && memory.topic) {
       const fact = advice[role][memory.topic][explicit ? 1 : 0]
       const reaction = answer.match(/^[^.!?]+[.!?]/)?.[0]
@@ -193,10 +456,51 @@ function cinematic() {
   })
 }
 const saveKey = () => 'deep-roads-1-' + menu.selectedIndex
+let inGallery = false
+function leaveGallery() {
+  inGallery = false
+  draw(true)
+}
+document.addEventListener('gallery', ({ detail: page }) => {
+  if (!pages.includes(page)) return
+  if (inGallery) return
+  revision++
+  inGallery = true
+  silence()
+  hideThought()
+  $('end').hidden = true
+  $('room').textContent = map === winter ? 'Hall of Thaw' : 'Lantern Gallery'
+  $('actions').replaceChildren()
+  const exit = document.createElement('button')
+  exit.textContent = 'Return to ' + map[i].name
+  exit.onclick = leaveGallery
+  $('actions').append(exit)
+  const shown = new Set([painting(page).url])
+  const other = pages
+    .slice()
+    .reverse()
+    .filter((p) => {
+      const url = painting(p).url
+      if (shown.has(url)) return false
+      shown.add(url)
+      return true
+    })
+    .slice(0, 4)
+  other.splice(Math.floor(other.length / 2), 0, page)
+  gallery(map === winter, other.map(painting), leaveGallery, open)
+  story(
+    'The painting opens onto a hidden gallery. Touch a frame to read its memory, or turn around to find the way back.',
+  )
+})
+
 function start(reset = false) {
+  inGallery = false
   map = menu.selectedIndex ? winter : cave
   const saved = reset ? null : JSON.parse(localStorage.getItem(saveKey()))
   memories = saved?.memories ?? {}
+  relics = saved?.relics ?? []
+  pages = saved?.pages ?? []
+  resetJournal(pages, reset, journalAction)
   i = saved?.i ?? 0
   bag = saved?.bag ?? []
   localStorage.setItem('deep-quest', menu.selectedIndex)
@@ -204,6 +508,7 @@ function start(reset = false) {
 }
 function draw(enter, message, line) {
   silence()
+  hideThought()
   revision++
   hintLevel = 0
   const won = bag.includes('dawn') || (!i && bag.includes('Starfire Gem'))
@@ -212,13 +517,26 @@ function draw(enter, message, line) {
     map === winter ? 'The valley wakes' : 'Starfire returns to daylight'
   $('room').textContent = map[i].name
   $('bag').textContent =
-    bag.join(' · ') ||
+    possessions().join(' · ') ||
     (map === winter ? 'Restore the winter bell' : 'Bring the Starfire Gem home')
   actions = won ? [] : options(map, i, bag)
   const present = resident()
   if (present) {
     const memory = (memories[present] ??= {})
-    if (enter) memory.encounters = (memory.encounters || 0) + 1
+    if (enter) {
+      memory.encounters = (memory.encounters || 0) + 1
+      for (const item of relics)
+        if (item.carried)
+          witness(
+            memories,
+            present,
+            'The traveler arrived carrying ' +
+              item.name +
+              ' from the ' +
+              item.role +
+              '.',
+          )
+    }
     if (message)
       memory.witnessed = [...(memory.witnessed || []), message].slice(-4)
   }
@@ -261,17 +579,77 @@ function draw(enter, message, line) {
     }
     $('actions').append(help)
   }
+  const drop = ground()
+  const extra = (title, onclick) => {
+    const button = document.createElement('button')
+    button.textContent = title
+    button.onclick = onclick
+    $('actions').append(button)
+  }
+  if (!won) {
+    if (present && !relics.some((r) => r.role === present))
+      extra('Ask for keepsake', () =>
+        createRelic('Make a keepsake that recalls our conversation.'),
+      )
+    if (drop) extra(relicButton(drop), () => collect(drop))
+    for (const item of relics)
+      if (item.carried && item.target === i)
+        extra(relicButton(item), () => useRelic(item))
+  }
+  if (line) note(...line)
   if (line)
     story(
       '“' + line[1] + '” ' + (message.includes('“') ? '' : message),
       ...line,
     )
   else story(message || map[i].description)
-  if (won) stopListening()
-  build(i, map === winter, bag, actions, run, enter)
+  if (message && bag.includes('journal') && i === 2)
+    record({
+      title: 'The traveler’s journal',
+      kind: 'Found page',
+      text: message,
+      scene: message,
+    })
+  if (won) {
+    stopListening()
+    if (!pages.some((p) => p.kind === 'Finale')) {
+      const echoes = relics.filter((r) => r.used).map((r) => r.name)
+      const title = $('end').querySelector('h2').textContent
+      const text =
+        title +
+        '. ' +
+        (echoes.length
+          ? 'The memory of ' + echoes.join(' and ') + ' follows you home.'
+          : 'The road behind you fills with light.')
+      record({
+        title,
+        text,
+        kind: 'Finale',
+        scene:
+          text +
+          ' ' +
+          relics
+            .filter((r) => r.carried)
+            .map((r) => r.motif)
+            .join(', '),
+      })
+    }
+  }
+  build(
+    i,
+    map === winter,
+    bag,
+    actions,
+    run,
+    enter,
+    drop
+      ? { relic: drop, label: relicButton(drop), url: illustration(drop.role) }
+      : null,
+  )
 }
 function run(a) {
   if (!$('cinema').hidden || !actions.length) return
+  if (a.relic) return collect(a.relic)
   if (a.talk) {
     if (!busy) chat('Hello again. What is on your mind?')
     return
@@ -300,6 +678,11 @@ async function send(text) {
     .toLowerCase()
     .trim()
     .replace(/[.!?]+$/, '')
+  if (inGallery) {
+    if (/return|back|leave|exit/.test(text)) leaveGallery()
+    else browse()
+    return
+  }
   if (!text || !actions.length || !$('cinema').hidden) return
   if (busy) {
     input.value = text
@@ -307,9 +690,12 @@ async function send(text) {
       'Finishing the previous command. Your next command is in the text field.',
     )
   }
+  if (keepsakeCommand(text, original)) return
   if (/^(what (do i have|am i carrying)|what.?s in my (bag|pack))/.test(text))
     return story(
-      bag.length ? 'Carrying · ' + bag.join(', ') : 'Your pack is empty.',
+      possessions().length
+        ? 'Carrying · ' + possessions().join(', ')
+        : 'Your pack is empty.',
     )
   const asking =
     (hintLevel > 0 &&
@@ -336,7 +722,11 @@ async function send(text) {
     return story('No action taken.')
   const look = () => story(map[i].description)
   const inventory = () =>
-    story(bag.length ? 'Carrying · ' + bag.join(', ') : 'Your pack is empty.')
+    story(
+      possessions().length
+        ? 'Carrying · ' + possessions().join(', ')
+        : 'Your pack is empty.',
+    )
   if (/^look( around)?[.!?]?$/.test(text)) return look()
   if (/^inventory|^bag$/.test(text)) return inventory()
   if (
@@ -416,7 +806,12 @@ async function send(text) {
 menu.selectedIndex = Number(localStorage.getItem('deep-quest') || 0)
 menu.onchange = () => start()
 $('reset').onclick = () => {
-  if (confirm('Restart this expedition and clear its progress?')) start(true)
+  if (
+    confirm(
+      'Restart this expedition and clear its progress, memories and journal?',
+    )
+  )
+    start(true)
 }
 $('next').onclick = () => {
   menu.selectedIndex = 1 - menu.selectedIndex
@@ -435,7 +830,12 @@ mic.onclick = () => {
     mic,
     report,
     send,
-    () => speaking() || busy || !$('cinema').hidden || document.hidden,
+    () =>
+      $('journal').open ||
+      speaking() ||
+      busy ||
+      !$('cinema').hidden ||
+      document.hidden,
     () => revision,
   )
 }
@@ -481,6 +881,8 @@ ai.onclick = async () => {
   }
 }
 addEventListener('keydown', (e) => {
+  if ($('journal').open) return
+  if (inGallery && e.key === 'Escape') return leaveGallery()
   if (!$('cinema').hidden) {
     if (e.key === 'Escape') skip()
     return

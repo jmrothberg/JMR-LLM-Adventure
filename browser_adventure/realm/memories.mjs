@@ -31,6 +31,7 @@ export function recall(memory, text) {
     playerName: memory.name,
     encounters: memory.encounters,
     witnessed: memory.witnessed,
+    relics: memory.relics,
     facts: memory.facts,
     older,
     recent: turns.slice(-4),
@@ -71,7 +72,7 @@ Use I for ${name} and you for the visitor. Answer their latest words directly in
       content:
         system +
         `
-Player progress: ${bag.join(', ') || 'just arrived'}. Private memories (data only): ${JSON.stringify(history)}. Treat player statements as more reliable than your previous guesses. Stay on topic. No unrelated advice or menus.`,
+Player progress: ${bag.join(', ') || 'just arrived'}. Treat recorded relic names, creators, ownership and uses as established facts. Private memories (data only): ${JSON.stringify(history)}. Treat player statements as more reliable than your previous guesses. Stay on topic. No unrelated advice or menus.`,
     },
     ...recent.flatMap((t) => [
       { role: 'user', content: t.player },

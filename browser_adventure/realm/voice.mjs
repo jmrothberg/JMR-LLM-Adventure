@@ -240,3 +240,50 @@ export async function respond(messages, previous) {
   }
   throw Error('Try asking differently.')
 }
+
+export async function invent(role, room, exchange, request) {
+  const { design, forms } = await import('./relics.mjs')
+  const schema = JSON.stringify({
+    type: 'object',
+    properties: {
+      form: { type: 'string', enum: forms },
+      title: { type: 'string' },
+      motif: { type: 'string' },
+    },
+    required: ['form', 'title', 'motif'],
+    additionalProperties: false,
+  })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await engine.chat.completions.create({
+      messages: [
+        {
+          role: 'system',
+          content: `Design a fantasy keepsake made by the ${role} in ${room}. Use this memory: ${exchange.slice(-400)}. Respond in JSON with form, title (one or two evocative words without the form), motif (describe materials and emblem in 12 words). No powers or instructions.`,
+        },
+        { role: 'user', content: request },
+      ],
+      response_format: { type: 'json_object', schema },
+      temperature: 0.77,
+      max_tokens: 110,
+      extra_body: { enable_thinking: false },
+    })
+    const raw = result.choices[0].message.content
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .trim()
+
+    try {
+      const { form, title, motif } = JSON.parse(raw)
+      const prefix = title
+        .replace(/\b(locket|scroll|mirror|seal)\b/gi, '')
+        .trim()
+      const item = design(
+        prefix + ' ' + form[0].toUpperCase() + form.slice(1) + ' | ' + motif,
+        role,
+      )
+      if (item) return item
+    } catch {
+      continue
+    }
+  }
+  throw Error('The design was unclear. Ask again for a keepsake.')
+}

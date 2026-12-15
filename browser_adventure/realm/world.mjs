@@ -234,7 +234,112 @@ function prop(p, k, c, ice) {
     o.rotation.y = 0.65 * Math.sin(t)
   })
 }
-export function build(i, ice, bag, actions, run, enter) {
+const roundFace = new T.CircleGeometry(0.32, 48),
+  paperFace = new T.PlaneGeometry(0.6, 0.8)
+function illustrate(face, url) {
+  if (!url) return
+  const art = new T.TextureLoader().load(url)
+  art.colorSpace = T.SRGBColorSpace
+  face.material.map?.dispose()
+  face.material.map = art
+  face.material.color.set(0xffffff)
+  face.material.needsUpdate = true
+}
+document.addEventListener('relicart', ({ detail }) => {
+  const target = targets.find((t) => t.a?.relic?.role === detail.role)
+  if (target) illustrate(target.face, detail.url)
+})
+function placeRelic(a) {
+  const { form, name } = a.relic
+  const p = group(scene, 0.68, 0.97, 1.55)
+  const frame = group(p)
+  const color = [0x64dfff, 0xfda347, 0x7dedb9, 0xeb9ecc][name.length % 4]
+  if (form === 'scroll') {
+    for (const y of [-0.41, 0.41])
+      mesh(frame, rod, gold, 0, y, 0, 0.06, 0.81, 0.06).rotation.z = Math.PI / 2
+    mesh(frame, box, 0xe8ce94, 0, 0, 0, 0.65, 0.84, 0.06)
+  } else {
+    mesh(frame, ball, gold, 0, 0, 0, 0.38, 0.38, 0.078)
+    if (form === 'mirror')
+      mesh(frame, rod, gold, 0, -0.51, 0, 0.055, 0.39, 0.055)
+    if (form === 'locket') mesh(frame, ring, gold, 0, 0.41, 0, 0.1, 0.1, 0.1)
+    for (let j = 0; j < 12; j++) {
+      const t = (j * Math.PI) / 6
+      mesh(
+        frame,
+        ball,
+        color,
+        0.35 * Math.cos(t),
+        0.35 * Math.sin(t),
+        0.047,
+        0.024,
+        0.024,
+        0.024,
+        true,
+      )
+    }
+  }
+  const face = place(
+    frame,
+    new T.Mesh(
+      form === 'scroll' ? paperFace : roundFace,
+      new T.MeshBasicMaterial({ color }),
+    ),
+    0,
+    0,
+    0.084,
+  )
+  face.userData.relicFace = true
+  const enamel = new T.TextureLoader().load(
+    new URL('./art/scale.png', import.meta.url).href,
+  )
+  enamel.colorSpace = T.SRGBColorSpace
+  face.material.map = enamel
+  illustrate(face, a.url)
+  glow(p, color, 0, 0, -0.16, 1.7)
+  ticks.push((t) => {
+    frame.rotation.y = 0.32 * Math.sin(t)
+    frame.position.y = 0.07 * Math.sin(t * 2)
+  })
+  targets.push({ p, a, face })
+}
+const bubble = document.getElementById('thought'),
+  anchor = new T.Vector3()
+function projectThought() {
+  if (bubble.hidden) return
+  const target = targets.find((t) => t.p.name === bubble.dataset.role)
+  if (!target) {
+    bubble.style.visibility = 'hidden'
+    return
+  }
+  const p = target.p
+  anchor.set(
+    p.position.x,
+    {
+      hermit: 2.56,
+      troll: 3.35,
+      dragon: 3.5,
+      spirit: 2.72,
+      keeper: 2.62,
+      giant: 3.32,
+      well: 2.64,
+      wyrm: 3.06,
+    }[p.name],
+    p.position.z,
+  )
+  anchor.project(cam)
+  const x = ((1 + anchor.x) * innerWidth) / 2,
+    y = ((1 - anchor.y) * innerHeight) / 2
+  const half = bubble.offsetWidth / 2 + 6
+  bubble.style.visibility =
+    Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || y > innerHeight
+      ? 'hidden'
+      : 'visible'
+  bubble.style.left = Math.max(half, Math.min(innerWidth - half, x)) + 'px'
+  bubble.style.top = Math.max(bubble.offsetHeight + 5, y - 12) + 'px'
+}
+
+export function build(i, ice, bag, actions, run, enter, relic) {
   const departed =
     !enter && targets.find(({ a }) => a?.item && bag.includes(a.item))
   const retained =
@@ -243,6 +348,10 @@ export function build(i, ice, bag, actions, run, enter) {
       : null
   if (retained) scene.remove(retained)
   scene.traverse((o) => {
+    if (o.userData.relicFace) {
+      o.material.map?.dispose()
+      o.material.dispose()
+    }
     if (o.userData.unique) o.geometry.dispose()
     if (o.userData.surface) {
       o.material.map.dispose()
@@ -436,6 +545,7 @@ export function build(i, ice, bag, actions, run, enter) {
     }
     targets.push({ p, a: a.label ? a : null, animation: ticks.slice(first) })
   })
+  if (relic) placeRelic(relic)
   for (let j = 0; j < 75; j++) {
     const mote = mesh(
       scene,
@@ -460,6 +570,7 @@ export function build(i, ice, bag, actions, run, enter) {
 const keys = new Set()
 addEventListener('keydown', (e) => {
   if (
+    document.getElementById('journal').open ||
     e.target.matches('input,select,button') ||
     !document.getElementById('cinema').hidden
   )
@@ -619,4 +730,50 @@ renderer.setAnimationLoop((ms) => {
   cam.fov = (cam.aspect < 0.8 ? 83 : 68) + intro * intro * 20
   cam.updateProjectionMatrix()
   renderer.render(scene, cam)
+  projectThought()
+})
+
+// The gallery is a detour. Its only exit leads to the room the player came from.
+export function gallery(ice, paintings, leave, inspect) {
+  const exit = { label: 'Return', kind: 'gate' }
+  build(
+    ice ? 3 : 2,
+    ice,
+    ice ? [] : ['torch'],
+    [exit],
+    (a) => (a === exit ? leave() : inspect(a.page)),
+    true,
+  )
+  const wall = targets.find((t) => t.a === exit)
+  wall.p.position.set(0, 0, 7)
+  wall.p.rotation.y = Math.PI
+  for (const [j, page] of paintings.entries()) {
+    const angle = (j - (paintings.length - 1) / 2) * 0.78
+    const p = group(scene, 5 * Math.sin(angle), 0, -5 * Math.cos(angle))
+    p.rotation.y = -angle
+    mesh(p, box, gold, 0, 2, 0, 3.25, 3.25, 0.15)
+    mesh(p, box, dark, 0, 2, 0.09, 3.08, 3.08, 0.08)
+    const face = place(
+      p,
+      new T.Mesh(paperFace, new T.MeshBasicMaterial()),
+      0,
+      2,
+      0.15,
+    )
+    face.scale.set(4.9, 3.68, 1)
+    face.userData.relicFace = true
+    illustrate(face, page.url)
+    for (const s of [-1, 1])
+      glow(p, ice ? 0x57ddff : 0xffb12c, 1.56 * s, 2, 0.21, 0.75)
+    targets.push({
+      p,
+      face,
+      a: { page: page.data, label: 'Examine ' + page.data.title },
+    })
+  }
+  cam.position.set(0, 1.65, 0.5)
+}
+document.addEventListener('illustrated', ({ detail }) => {
+  const target = targets.find((t) => t.a?.page === detail.page)
+  if (target) illustrate(target.face, detail.url)
 })
